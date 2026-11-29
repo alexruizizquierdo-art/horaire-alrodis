@@ -868,7 +868,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 13h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 13h20',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1298,9 +1298,11 @@ function xlApply(X,xml,ym,wk,info){
     if(!g||!String(g.text||'').replace(/\s+/g,'')){res0=xlSet(xml,colName(c0+r)+'3',{t:'FERIE'},(/ s="(\d+)"/.exec((cellRe(colName(c0+r)+'3').exec(xml)||[])[1]||'')||[])[1]);xml=res0.xml;}}}
   for(r=4;r<=20;r++){g=xlGet(xml,colName(XO-1)+r,X.ss);if(g&&g.text)rows[xlNorm(g.text)]=r;}
   emps().forEach(function(e){
-    var row=rows[xlNorm(e.n)],counted=[],sum=0,d,date,sh,t,txt,ref,cell,old,res,ref2,i;
+    var row=rows[xlNorm(e.n)],counted=[],sum=0,d,date,sh,t,txt,ref,cell,old,res,ref2,i,ctxt,cref,cg;
     if(!row){X.rep.miss[e.n]=1;return;}
     seen[row]=1;people++;
+    ctxt=(e.cn||(e.c&&CT[e.c]?CT[e.c].toUpperCase():''));
+    if(ctxt&&e.c!=='gerant'){cref=colName(XO-2)+row;cg=xlGet(xml,cref,X.ss);if(!cg||xlNorm(cg.text)!==xlNorm(ctxt)){res=xlSet(xml,cref,{t:ctxt});xml=res.xml;if(!res.skipped)info.ctr=(info.ctr||0)+1;}}
     for(d=0;d<7;d++){
       date=addDays(wk,d);sh=entryOn(e.id,date);t=absCode(sh);
       txt=xlCellTxt(sh,t);
@@ -1629,7 +1631,7 @@ function xlHtml(){
     rep=x.rep;h+='<ul class="xlmsg">';
     for(i=0;i<rep.sheets.length;i++){
       s=rep.sheets[i];
-      h+='<li class="okl"><b>'+esc(s.name)+'</b> '+(s.created?'(feuille créée à partir du mois précédent) ':'')+': '+(s.people!==undefined?s.people+' personne(s), '+s.added+' case(s) ajoutée(s), '+s.over+' modifiée(s), '+s.cleared+' vidée(s)'+(s.etp?' · ETP de la semaine entière : '+s.etp:''):'semaine non écrite')+'</li>';
+      h+='<li class="okl"><b>'+esc(s.name)+'</b> '+(s.created?'(feuille créée à partir du mois précédent) ':'')+': '+(s.people!==undefined?s.people+' personne(s), '+s.added+' case(s) ajoutée(s), '+s.over+' modifiée(s), '+s.cleared+' vidée(s)'+(s.etp?' · ETP de la semaine entière : '+s.etp:'')+(s.ctr?' · '+s.ctr+' contrat(s) mis à jour':''):'semaine non écrite')+'</li>';
       if(s.unmatched&&s.unmatched.length)h+='<li class="wl">Lignes de '+esc(s.name)+' sans équipier dans l’appli (non modifiées) : '+esc(s.unmatched.join(', '))+'</li>';
       if(s.skipped)h+='<li class="wl">'+s.skipped+' case(s) à formule partagée ignorée(s) dans '+esc(s.name)+'.</li>';
     }
