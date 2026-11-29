@@ -868,7 +868,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 11h55',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 12h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1242,22 +1242,25 @@ function xlSet(xml,ref,spec,fallbackStyle){
   while((cm=cre.exec(inner))){if(colNum(cm[1])>col){pos=cm.index;break;}}
   head=rm[1];
   return {xml:xml.replace(rm[0],function(){return head+'>'+inner.slice(0,pos)+c+inner.slice(pos)+'</row>';})};}
+/* colonne du premier jour (dates en ligne 1) : détectée dans chaque feuille, car la mise en page du fichier peut décaler les colonnes ; les noms sont dans la colonne juste avant */
+var XO=7;
+function xlDetect(xml,ss){var c,g,v;for(c=4;c<=12;c++){g=xlGet(xml,colName(c)+'1',ss);if(g&&g.raw!==''){v=parseFloat(g.raw);if(v>40000&&v<80000&&(!g.type||g.type==='n')){XO=c;return true;}}}return false;}
 function xlFindBlock(xml,serial,ss){
   var b,g;
-  for(b=0;b<6;b++){g=xlGet(xml,colName(7+8*b)+'1',ss);if(g&&g.raw!==''&&parseInt(g.raw,10)===serial)return b;}
+  for(b=0;b<6;b++){g=xlGet(xml,colName(XO+8*b)+'1',ss);if(g&&g.raw!==''&&parseInt(g.raw,10)===serial)return b;}
   return -1;}
 function xlAllEmpty(xml,ss){
   var b,g;
-  for(b=0;b<6;b++){g=xlGet(xml,colName(7+8*b)+'1',ss);if(g&&g.raw!=='')return false;}
+  for(b=0;b<6;b++){g=xlGet(xml,colName(XO+8*b)+'1',ss);if(g&&g.raw!=='')return false;}
   return true;}
 /* feuille neuve : écrit les dates et les numéros de semaine de tout le mois */
 function xlInitBlocks(xml,ym){
   var days=monthDays(ym),last=days[days.length-1],m0=iso(mondayOf(parse(ym+'-01'))),b,mon,i,st;
   for(b=0;b<6;b++){
     mon=addDays(m0,7*b);if(mon>last)break;
-    for(i=0;i<7;i++){st=(/ s="(\d+)"/.exec((cellRe(colName(7+i)+'1').exec(xml)||[])[1]||'')||[])[1];xml=xlSet(xml,colName(7+8*b+i)+'1',{n:xlSerial(addDays(mon,i))},st).xml;}
-    st=(/ s="(\d+)"/.exec((cellRe('G3').exec(xml)||[])[1]||'')||[])[1];
-    xml=xlSet(xml,colName(7+8*b)+'3',{t:'SEM'+isoWeek(mon)},st).xml;
+    for(i=0;i<7;i++){st=(/ s="(\d+)"/.exec((cellRe(colName(XO+i)+'1').exec(xml)||[])[1]||'')||[])[1];xml=xlSet(xml,colName(XO+8*b+i)+'1',{n:xlSerial(addDays(mon,i))},st).xml;}
+    st=(/ s="(\d+)"/.exec((cellRe(colName(XO)+'3').exec(xml)||[])[1]||'')||[])[1];
+    xml=xlSet(xml,colName(XO+8*b)+'3',{t:'SEM'+isoWeek(mon)},st).xml;
   }
   return xml;}
 /* copie d'une feuille de mois, vidée de ses horaires, totaux et prestations (noms, contrats et formules restent) */
@@ -1266,9 +1269,9 @@ function xlClone(src){
   return xml.replace(/<c r="([A-Z]+)(\d+)"([^>]*?)(\/>|>[\s\S]*?<\/c>)/g,function(all,col,row,at,rest){
     var c=colNum(col),r=parseInt(row,10),clear=false,st;
     if(rest!=='/>'&&/t="shared"/.test(rest))return all;
-    if(r===1)clear=(c>=7&&c<=54&&((c-7)%8)!==7);
-    else if(r===3)clear=(c>=7&&c<=54&&((c-7)%8)===0);
-    else if(r>=4&&r<=20)clear=(c===2||c===4||(c>=7&&c<=54)||(c>=55&&c<=65)||c===67||c===70);
+    if(r===1)clear=(c>=XO&&c<=XO+47&&((c-XO)%8)!==7);
+    else if(r===3)clear=(c>=XO&&c<=XO+47&&((c-XO)%8)===0);
+    else if(r>=4&&r<=20)clear=(c===2||c===4||(c>=XO&&c<=XO+47)||(c>=XO+48&&c<=XO+58)||c===XO+60||c===XO+63);
     if(!clear)return all;
     st=/ s="(\d+)"/.exec(at);
     return '<c r="'+col+row+'"'+(st?' s="'+st[1]+'"':'')+'/>';
@@ -1285,14 +1288,15 @@ function etpWrite(X,xml,c0,wk,info){
   X._xml=res.xml;
   if(!res.skipped)info.etp=fmtN(hv/ft);}
 function xlApply(X,xml,ym,wk,info){
+  xlDetect(xml,X.ss);
   var serial=xlSerial(wk),b=xlFindBlock(xml,serial,X.ss),c0,res0,rows={},r,g,seen={},people=0,added=0,over=0,cleared=0,skipped=0;
   if(b<0&&xlAllEmpty(xml,X.ss)){xml=xlInitBlocks(xml,ym);b=xlFindBlock(xml,serial,X.ss);}
   if(b<0){X.rep.warn.push('La semaine du '+fmtDate(wk)+' ne figure pas dans la feuille '+info.name+' : rien n’a été écrit dedans.');return xml;}
-  c0=7+8*b;
+  c0=XO+8*b;
   etpWrite(X,xml,c0,wk,info);xml=X._xml;
   for(r=0;r<7;r++){if(holName(addDays(wk,r))){g=xlGet(xml,colName(c0+r)+'3',X.ss);
     if(!g||!String(g.text||'').replace(/\s+/g,'')){res0=xlSet(xml,colName(c0+r)+'3',{t:'FERIE'},(/ s="(\d+)"/.exec((cellRe(colName(c0+r)+'3').exec(xml)||[])[1]||'')||[])[1]);xml=res0.xml;}}}
-  for(r=4;r<=20;r++){g=xlGet(xml,'F'+r,X.ss);if(g&&g.text)rows[xlNorm(g.text)]=r;}
+  for(r=4;r<=20;r++){g=xlGet(xml,colName(XO-1)+r,X.ss);if(g&&g.text)rows[xlNorm(g.text)]=r;}
   emps().forEach(function(e){
     var row=rows[xlNorm(e.n)],counted=[],sum=0,d,date,sh,t,txt,ref,cell,old,res,ref2,i;
     if(!row){X.rep.miss[e.n]=1;return;}
@@ -1317,7 +1321,7 @@ function xlApply(X,xml,ym,wk,info){
     }
   });
   info.people=people;info.added=added;info.over=over;info.cleared=cleared;info.skipped=skipped;info.unmatched=[];
-  for(r=4;r<=20;r++){if(!seen[r]){g=xlGet(xml,'F'+r,X.ss);if(g&&g.text)info.unmatched.push(g.text);}}
+  for(r=4;r<=20;r++){if(!seen[r]){g=xlGet(xml,colName(XO-1)+r,X.ss);if(g&&g.text)info.unmatched.push(g.text);}}
   return xml;}
 function xlSheetList(wb,rels){
   var out=[],re=/<sheet ([^>]*?)\/>/g,m,rid={},rr=/<Relationship ([^>]*?)\/>/g,a,nm,id,tg;
@@ -1338,7 +1342,7 @@ function xlCreate(X,ym,wk){
     for(i=0;i<X.sheets.length;i++){m=/sheet(\d+)\.xml$/.exec(X.sheets[i].path);if(m&&+m[1]>n)n=+m[1];if(X.sheets[i].sid>sid)sid=X.sheets[i].sid;}
     re=/ Id="rId(\d+)"/g;while((m=re.exec(X.rels))){if(+m[1]>rid)rid=+m[1];}
     newPath='xl/worksheets/sheet'+(n+1)+'.xml';newRid='rId'+(rid+1);newSid=sid+1;
-    xml=xlClone(sx);xml=xlApply(X,xml,ym,wk,info);
+    xlDetect(sx,X.ss);xml=xlClone(sx);xml=xlApply(X,xml,ym,wk,info);
     X.zip.file(newPath,xml,{createFolders:false});
     X.wb=X.wb.replace(new RegExp('(<sheet [^>]*name="'+src.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*?/>)'),function(all){return all+'<sheet name="'+xmlEsc(nm)+'" sheetId="'+newSid+'" r:id="'+newRid+'"/>';});
     X.rels=X.rels.replace('</Relationships>','<Relationship Id="'+newRid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(n+1)+'.xml"/></Relationships>');
@@ -1354,6 +1358,7 @@ function xlDoMonth(X,ym,wk){
     xml=xlApply(X,xml,ym,wk,info);X.zip.file(sh.path,xml);X.rep.sheets.push(info);
   });}
 function xlProcess(zip,wk){
+  XO=7;
   var X={zip:zip,rep:{sheets:[],warn:[],miss:{}}},months=[],i,ym,chain;
   for(i=0;i<7;i++){ym=addDays(wk,i).slice(0,7);if(months.indexOf(ym)<0)months.push(ym);}
   return Promise.all([xlText(zip,'xl/workbook.xml'),xlText(zip,'xl/_rels/workbook.xml.rels'),xlText(zip,'[Content_Types].xml'),xlText(zip,'xl/sharedStrings.xml')]).then(function(r){
@@ -1597,7 +1602,7 @@ function xlHtml(){
       if(s.skipped)h+='<li class="wl">'+s.skipped+' case(s) à formule partagée ignorée(s) dans '+esc(s.name)+'.</li>';
     }
     miss=Object.keys(rep.miss);
-    if(miss.length)h+='<li class="wl">Pas de ligne dans le fichier pour : '+esc(miss.join(', '))+'. Ajoutez leur prénom en colonne F pour qu’ils soient inclus.</li>';
+    if(miss.length)h+='<li class="wl">Pas de ligne dans le fichier pour : '+esc(miss.join(', '))+'. Ajoutez leur prénom dans la colonne des noms pour qu’ils soient inclus.</li>';
     for(i=0;i<rep.warn.length;i++)h+='<li class="wl">'+esc(rep.warn[i])+'</li>';
     h+='</ul><div class="actions"><button class="btn pri" data-act="xl-dl">Télécharger le fichier mis à jour</button><button class="btn" data-act="xl-again">Autre fichier</button></div><p class="count">Excel recalcule les totaux du mois à l’ouverture.</p>';
   }
