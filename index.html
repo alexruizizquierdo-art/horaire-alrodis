@@ -395,7 +395,10 @@ function fbErr(er){var c=er&&er.code?String(er.code):'';V.fbMsg=(c.indexOf('PERM
 function capName(n){return String(n||'').replace(/^\s+|\s+$/g,'').toLowerCase().replace(/(^|[\s\-’'])([a-zà-ÿ])/g,function(m,x,y){return x+y.toUpperCase();});}
 function allEmps(){var o=S.employees||{},a=[],k,e;
   for(k in o){if(o.hasOwnProperty(k)){e=o[k];if(e&&e.n)a.push({id:k,n:capName(e.n),o:e.o||0,a:e.a!==false,pin:e.pin||'',h:e.h||0,c:e.c||'',cn:e.cn||'',cp:e.cp||null,mu:e.mu||'',out:e.out||''});}}
-  a.sort(function(x,y){return (x.o-y.o)||(x.n<y.n?-1:1);});return a;}
+  var rk=xloRank();
+  a.sort(function(x,y){var rx=rk[noAcc(x.n)],ry=rk[noAcc(y.n)];rx=(rx===undefined)?1000+(x.o||0):rx;ry=(ry===undefined)?1000+(y.o||0):ry;return (rx-ry)||(x.n<y.n?-1:1);});return a;}
+/* ordre d'affichage = ordre des lignes de l'Excel (carte « Ordre des lignes dans l'Excel » de l'onglet Équipe) ; les lignes vides sont ignorées, les personnes absentes de la liste passent à la fin */
+function xloRank(){var t=xloText().split(/\r?\n/),r={},i,n=0,k;for(i=0;i<t.length;i++){k=noAcc(t[i]);if(k&&r[k]===undefined)r[k]=n++;}return r;}
 function emps(){return allEmps().filter(function(e){return e.a;});}
 /* Les gérants (Alex, Fabienne) n'apparaissent que dans l'espace gestion : jamais côté employés, ni sur les images/impressions. */
 function empsPub(){return emps().filter(function(e){return e.c!=='gerant';});}
@@ -895,7 +898,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 17h30',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 18h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
