@@ -438,7 +438,7 @@ function noAcc(t){var x=String(t||'').toUpperCase();try{x=x.normalize('NFD').rep
 function fmtDM(d,withY){var a=d.split('-');return (+a[2])+'/'+a[1]+(withY?'/'+a[0].slice(2):'');}
 /* texte de la colonne « contrats » du fichier Excel : contrat + précision + période du contrat ; pour un étudiant, heures estimées sur le mois */
 function ctrText(e,ym){
-  var base=(e.c&&CT[e.c])?CT[e.c].toUpperCase():'',parts=[],ps=cpList(e),first=ym+'-01',last=monthDays(ym).slice(-1)[0],pr=null,i,a,b,ov,len,share,est='';
+  var base=(e.c&&CT[e.c])?CT[e.c].toUpperCase():'',parts=[],ps=cpList(e),first=ym+'-01',last=monthDays(ym).slice(-1)[0],pr=null,i;
   if(e.c==='gerant')return e.cn||base;
   if(e.cn&&base&&noAcc(e.cn).indexOf(noAcc(base))>=0)base='';
   if(base)parts.push(base);
@@ -447,11 +447,17 @@ function ctrText(e,ym){
   if(pr){
     if(pr.t)parts.push(fmtDM(pr.f,false)+' AU '+fmtDM(pr.t,true));
     else parts.push('DEPUIS '+fmtDM(pr.f,true));
-    if(e.c==='etu'&&pr.est>0&&pr.t){
-      a=pr.f>first?pr.f:first;b=pr.t<last?pr.t:last;ov=mondays(a,b);len=Math.max(1,mondays(pr.f,pr.t));
-      share=Math.round(pr.est*ov/len*10)/10;
-      if(share>0)est=fmtN(share)+'H EST. CE MOIS';}}
-  return parts.join(' ')+(est?(parts.length?' - ':'')+est:'');}
+  }
+  return parts.join(' ');}
+/* heures estimées d'un étudiant réparties sur le mois (au prorata des lundis) : va dans la colonne « H planifiée » */
+function estMonth(e,ym){
+  var ps=cpList(e),first=ym+'-01',last=monthDays(ym).slice(-1)[0],i,pr,a,b,ov,len,tot=0;
+  if(e.c!=='etu')return 0;
+  for(i=0;i<ps.length;i++){pr=ps[i];
+    if(!(pr.est>0&&pr.t)||pr.f>last||pr.t<first)continue;
+    a=pr.f>first?pr.f:first;b=pr.t<last?pr.t:last;ov=mondays(a,b);len=Math.max(1,mondays(pr.f,pr.t));
+    tot+=pr.est*ov/len;}
+  return Math.round(tot*10)/10;}
 function cpAvg(pr){return (pr&&pr.est>0&&pr.t)?pr.est/Math.max(1,mondays(pr.f,pr.t)):0;}
 function cpWeekH(e,date){var ps=cpList(e),i;if(e.c!=='etu')return 0;for(i=0;i<ps.length;i++){if(ps[i].f<=date&&ps[i].t&&ps[i].t>=date&&ps[i].est>0)return cpAvg(ps[i]);}return 0;}
 function estCard(ym,list){
@@ -886,7 +892,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 15h50',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 29/11 16h05',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1316,10 +1322,12 @@ function xlApply(X,xml,ym,wk,info){
     if(!g||!String(g.text||'').replace(/\s+/g,'')){res0=xlSet(xml,colName(c0+r)+'3',{t:'FERIE'},(/ s="(\d+)"/.exec((cellRe(colName(c0+r)+'3').exec(xml)||[])[1]||'')||[])[1]);xml=res0.xml;}}}
   for(r=4;r<=20;r++){g=xlGet(xml,colName(XO-1)+r,X.ss);if(g&&g.text)rows[xlNorm(g.text)]=r;}
   emps().forEach(function(e){
-    var row=rows[xlNorm(e.n)],counted=[],sum=0,d,date,sh,t,txt,ref,cell,old,res,ref2,i,ctxt,cref,cg;
+    var row=rows[xlNorm(e.n)],counted=[],sum=0,d,date,sh,t,txt,ref,cell,old,res,ref2,i,ctxt,cref,cg,hp;
     if(!row){X.rep.miss[e.n]=1;return;}
     seen[row]=1;people++;
     ctxt=ctrText(e,ym);
+    hp=estMonth(e,ym);
+    if(hp>0){cref='B'+row;cg=xlGet(xml,cref,X.ss);if(!cg||parseFloat(String(cg.raw).replace(',','.'))!==hp){res=xlSet(xml,cref,{n:hp});xml=res.xml;if(!res.skipped)info.hp=(info.hp||0)+1;}}
     if(ctxt&&e.c!=='gerant'){cref=colName(XO-2)+row;cg=xlGet(xml,cref,X.ss);if(!cg||xlNorm(cg.text)!==xlNorm(ctxt)){res=xlSet(xml,cref,{t:ctxt});xml=res.xml;if(!res.skipped)info.ctr=(info.ctr||0)+1;}}
     for(d=0;d<7;d++){
       date=addDays(wk,d);sh=entryOn(e.id,date);t=absCode(sh);
@@ -1514,7 +1522,7 @@ function monthXlsx(ym){
   mxPut(rows,ctot,1,{t:'Total mois'},4);mxPut(rows,ctot,2,null,21);mxPut(rows,ctot,3,null,3);
   row=4;
   mxLayout(people).forEach(function(e){
-    var sumMonth=0,tcells=[],tvals=[],ctx;
+    var sumMonth=0,tcells=[],tvals=[],ctx,hpv;
     if(!e){mxPut(rows,1,row,null,13);mxPut(rows,2,row,null,5);mxPut(rows,3,row,null,13);mxPut(rows,4,row,null,5);mxPut(rows,5,row,null,5);mxPut(rows,6,row,null,5);
       for(b=0;b<nw;b++){c0=7+8*b;for(i=0;i<7;i++)mxPut(rows,c0+i,row,null,mxCellStyle(null,'',addDays(wks[b],i).slice(0,7)!==ym));mxPut(rows,c0+7,row,null,13);}
       mxPut(rows,ctot,row,null,13);row++;return;}
@@ -1539,7 +1547,7 @@ function monthXlsx(ym){
     if(e.c==='gerant'||!tcells.length)mxPut(rows,ctot,row,null,13);
     else mxPut(rows,ctot,row,{f:'SUM('+tcells.join(',')+')',v:sumMonth},13);
     mxPut(rows,1,row,(e.c==='gerant'||!tcells.length)?null:{f:'SUM('+tcells.join(',')+')',v:sumMonth},13);
-    mxPut(rows,2,row,null,5);mxPut(rows,3,row,{f:'A'+row+'-B'+row,v:sumMonth},13);mxPut(rows,4,row,null,5);
+    hpv=estMonth(e,ym);mxPut(rows,2,row,hpv>0?{n:hpv}:null,hpv>0?13:5);mxPut(rows,3,row,{f:'A'+row+'-B'+row,v:Math.round((sumMonth-hpv)*100)/100},13);mxPut(rows,4,row,null,5);
     mxPut(rows,5,row,{t:ctrText(e,ym)||''},(isAgency(e.c)||e.c==='flexiag')?23:((e.c==='cdd'||e.c==='etu'||e.c==='flexi')?24:5));
     if(tcells.length||e.c==='gerant')hasAny=true;
     row++;});
@@ -1649,7 +1657,7 @@ function xlHtml(){
     rep=x.rep;h+='<ul class="xlmsg">';
     for(i=0;i<rep.sheets.length;i++){
       s=rep.sheets[i];
-      h+='<li class="okl"><b>'+esc(s.name)+'</b> '+(s.created?'(feuille créée à partir du mois précédent) ':'')+': '+(s.people!==undefined?s.people+' personne(s), '+s.added+' case(s) ajoutée(s), '+s.over+' modifiée(s), '+s.cleared+' vidée(s)'+(s.etp?' · ETP de la semaine entière : '+s.etp:'')+(s.ctr?' · '+s.ctr+' contrat(s) mis à jour':''):'semaine non écrite')+'</li>';
+      h+='<li class="okl"><b>'+esc(s.name)+'</b> '+(s.created?'(feuille créée à partir du mois précédent) ':'')+': '+(s.people!==undefined?s.people+' personne(s), '+s.added+' case(s) ajoutée(s), '+s.over+' modifiée(s), '+s.cleared+' vidée(s)'+(s.etp?' · ETP de la semaine entière : '+s.etp:'')+(s.ctr?' · '+s.ctr+' contrat(s) mis à jour':'')+(s.hp?' · '+s.hp+' « H planifiée » (heures estimées)':''):'semaine non écrite')+'</li>';
       if(s.unmatched&&s.unmatched.length)h+='<li class="wl">Lignes de '+esc(s.name)+' sans équipier dans l’appli (non modifiées) : '+esc(s.unmatched.join(', '))+'</li>';
       if(s.skipped)h+='<li class="wl">'+s.skipped+' case(s) à formule partagée ignorée(s) dans '+esc(s.name)+'.</li>';
     }
