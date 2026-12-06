@@ -528,12 +528,35 @@ function inContract(e,date){
   return false;}
 function absCode(sh){var t=sh&&sh.t;if(t==='CM')t='M';if(t==='FR')t='RF';if(t==='MAI')t='ANJ';return (t&&ABS[t])?t:'';}
 function absH(sh){var h=sh?parseFloat(sh.h):NaN;return (h>=0)?h:8;}
+/* plafond hebdomadaire des heures d'absence (maladie, congés…, hors ANJ) : heures de contrat (38 h par défaut).
+   Les jours sont comptés du lundi au dimanche ; le dernier jour est raccourci pour tomber pile sur le plafond (ex. lundi-jeudi 8 h + vendredi 6 h). */
+function absLimitMin(eid){var e=empById(eid);return Math.round(((e&&e.h>0)?e.h:ftwH())*60);}
+function absCapped(wk,eid){
+  var L=absLimitMin(eid),out=[],i,x,c,m;
+  for(i=0;i<7;i++){
+    x=getp(S,['weeks',wk,'shifts',eid,'d'+i]);c=(x&&!x.a)?absCode(x):'';
+    if(!c){out.push(null);continue;}
+    m=Math.round(absH(x)*60);
+    if(c!=='ANJ'){m=Math.min(m,Math.max(0,L));L-=m;}
+    out.push(m);}
+  return out;}
+function shAt(wk,eid,d){
+  var sh=getp(S,['weeks',wk,'shifts',eid,'d'+d]),cp,k,m;
+  if(!sh||sh.a||!absCode(sh))return sh;
+  m=absCapped(wk,eid)[d];
+  if(m===null||m===Math.round(absH(sh)*60))return sh;
+  cp={};for(k in sh){if(sh.hasOwnProperty(k))cp[k]=sh[k];}
+  cp.h=m/60;return cp;}
+function absRoom(wk,eid,d){
+  var L=absLimitMin(eid),i,x,c;
+  for(i=0;i<7;i++){if(i===d)continue;x=getp(S,['weeks',wk,'shifts',eid,'d'+i]);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ')L-=Math.round(absH(x)*60);}
+  return Math.max(0,L)/60;}
 function fmtN(n){return String(Math.round(n*100)/100).replace('.',',');}
 function isAgency(c){return c==='interim'||c==='flexiag';}
 function curMonth(){var t=new Date();return t.getFullYear()+'-'+pad(t.getMonth()+1);}
 function addMonth(ym,n){var p=ym.split('-'),d=new Date(+p[0],+p[1]-1+n,1);return d.getFullYear()+'-'+pad(d.getMonth()+1);}
 function monthDays(ym){var p=ym.split('-'),n=new Date(+p[0],+p[1],0).getDate(),a=[],i;for(i=1;i<=n;i++)a.push(ym+'-'+pad(i));return a;}
-function entryOn(eid,date){var dt=parse(date);return getp(S,['weeks',iso(mondayOf(dt)),'shifts',eid,'d'+((dt.getDay()+6)%7)]);}
+function entryOn(eid,date){var dt=parse(date);return shAt(iso(mondayOf(dt)),eid,(dt.getDay()+6)%7);}
 /* prestations d'un employé ALRODIS sur un mois : seuls les jours du mois comptent (semaine à cheval coupée) */
 function monthCalc(ym,e){
   var r={w:0,m:0,cp:0,rf:0,f:0,aj:0,anj:0,days:0,det:[]},days=monthDays(ym),i,sh,t,mn,mc;
@@ -562,7 +585,7 @@ function uncoded(ym){
   });
   return out;}
 function cellInfo(wk,e,d){
-  var sh=getp(S,['weeks',wk,'shifts',e.id,'d'+d]),lv=leaveOn(e.id,addDays(wk,d)),av=getp(S,['weeks',wk,'avail',e.id,'d'+d]),t=absCode(sh);
+  var sh=shAt(wk,e.id,d),lv=leaveOn(e.id,addDays(wk,d)),av=getp(S,['weeks',wk,'avail',e.id,'d'+d]),t=absCode(sh);
   var r={cls:'empty',txt:'',warn:'',av:(av&&av.s)||'',rg:(av&&av.s==='h'&&(av.a||av.b))?fmtRange({a:av.a||'00:00',b:av.b||'23:59'}):'',nt:!!(av&&av.n)};
   if(sh&&sh.a){r.cls='shift';r.txt=fmtRange(sh)+(cmH(sh)?' + CM '+fmtN(cmH(sh))+' h':'');r.warn=conflict(e.id,wk,d,sh);}
   else if(t){r.cls=ABS[t].c;r.txt=t+(absH(sh)!==8?' '+fmtN(absH(sh))+' h':'');}
@@ -912,7 +935,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 06/12 13h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 06/12 14h10',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1087,7 +1110,7 @@ function mgrPrest(){
       if(V.openP===e.id)rows+='<tr><td class="det" colspan="8">'+detHtml(r)+'</td></tr>';
     });
     h+='<div class="actions"><button class="btn sm pri" data-act="month-xlsx">Excel du mois (horaire complet)</button><button class="btn sm" data-act="prest-csv">Prestations (CSV)</button></div><div class="scroll"><table class="pr"><thead><tr><th>Employé</th><th>Heures</th><th>Jours</th><th title="Maladie">Mal.</th><th title="Congé payé">CP</th><th title="Férié">F</th><th title="Récupération férié">RF</th><th title="Absence justifiée">AJ</th><th title="Absence non justifiée">ANJ</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td>Total</td>'+pcell(T.w)+'<td>'+T.days+'</td>'+pcell(T.m)+pcell(T.cp)+pcell(T.f)+pcell(T.rf)+pcell(T.aj)+pcell(T.anj)+'</tr></tfoot></table></div>';
-    h+='<p class="count">Heures = heures prestées. Mal. = maladie, CP = congé payé, F = férié, RF = récupération férié, AJ = absence justifiée, ANJ = absence non justifiée (non payée), tout en heures. Touchez un nom pour voir le détail jour par jour. Seuls les jours du mois comptent : une semaine à cheval est coupée au changement de mois. Une absence compte 8 h par défaut, modifiable dans la case de l’horaire.</p>';
+    h+='<p class="count">Heures = heures prestées. Mal. = maladie, CP = congé payé, F = férié, RF = récupération férié, AJ = absence justifiée, ANJ = absence non justifiée (non payée), tout en heures. Touchez un nom pour voir le détail jour par jour. Seuls les jours du mois comptent : une semaine à cheval est coupée au changement de mois. Une absence compte 8 h par défaut, modifiable dans la case de l’horaire. Sur une semaine, les absences payées sont plafonnées aux heures de contrat (38 h) : le dernier jour est raccourci automatiquement (ex. lundi-jeudi 8 h + vendredi 6 h).</p>';
   }
   h+=estCard(ym,off);
   if(ag.length){
@@ -1100,7 +1123,7 @@ function mgrPrest(){
 function sheetHtml(){
   var sh=V.sheet,e=empById(sh.e),wk=V.wk,d=sh.d;
   if(!e)return '';
-  var cur=getp(S,['weeks',wk,'shifts',e.id,'d'+d])||{},av=getp(S,['weeks',wk,'avail',e.id,'d'+d]),lv=leaveOn(e.id,addDays(wk,d)),i,p,h,k,ca=absCode(cur);
+  var cur=shAt(wk,e.id,d)||{},av=getp(S,['weeks',wk,'avail',e.id,'d'+d]),lv=leaveOn(e.id,addDays(wk,d)),i,p,h,k,ca=absCode(cur);
   var line=av&&av.s?(av.s==='h'?'Disponible de '+avRange(av):AV[av.s].t)+(av.n?' · « '+av.n+' »':''):'Pas de réponse pour ce jour',cw=(cur.a?conflict(e.id,wk,d,cur):'');
   h='<div class="overlay" data-act="sheet-close"></div><div class="sheet" role="dialog" aria-label="Horaire"><div class="sh-h"><div><b>'+esc(e.n)+'</b><span>'+DAYS[d]+' '+fmtDate(addDays(wk,d))+'</span></div><button class="btn sm" data-act="sheet-close">Fermer</button></div>';
   h+='<div class="avline'+(av&&av.s==='non'?' warnl':'')+'">Dispo : '+esc(line)+'</div>';
@@ -1114,7 +1137,7 @@ function sheetHtml(){
   }
   h+='</div><h4>Autre horaire</h4><div class="custom"><input type="time" id="cs" value="'+(cur.a||'')+'" aria-label="Début"><span class="mute">à</span><input type="time" id="ce" value="'+(cur.b||'')+'" aria-label="Fin"><button class="btn pri sm" data-act="custom">OK</button></div>';
   h+='<h4>Certificat médical partiel</h4>'+(cur.a?'<p class="mute" style="margin:0 0 8px">Rendez-vous médical pendant la journée : les heures du certificat s’ajoutent à l’horaire presté et comptent dans le total payé.</p><div class="custom"><input type="number" id="cmh" step="0.25" min="0" max="24" inputmode="decimal" value="'+(cmH(cur)||'')+'" placeholder="2" aria-label="Heures de certificat"><span class="mute">h de CM</span><button class="btn pri sm" data-act="cm-set">Enregistrer</button>'+(cmH(cur)?'<button class="btn sm danger" data-act="cm-clear">Retirer</button>':'')+'</div>':'<p class="mute" style="margin:0">Choisissez d’abord l’horaire presté ci-dessus, puis ajoutez ici les heures du certificat.</p>');
-  h+='<h4>Absence</h4><label style="margin-top:0">Heures comptées<input type="number" id="ah" step="0.25" min="0" max="24" inputmode="decimal" value="'+(ca?absH(cur):8)+'"></label><div class="typeb" style="margin-top:10px">';
+  h+='<h4>Absence</h4><label style="margin-top:0">Heures comptées<input type="number" id="ah" step="0.25" min="0" max="24" inputmode="decimal" value="'+(ca?absH(cur):Math.min(8,absRoom(wk,e.id,d)))+'"></label><p class="mute" style="margin:4px 0 0">Plafond de la semaine : '+fmtN(absLimitMin(e.id)/60)+' h d’absence (le dernier jour est raccourci automatiquement).</p><div class="typeb" style="margin-top:10px">';
   for(k=0;k<ABSK.length;k++){h+='<button class="btn'+(ca===ABSK[k]?' on':'')+'" data-act="type" data-v="'+ABSK[k]+'">'+ABS[ABSK[k]].l+' ('+ABSK[k]+')</button>';}
   return h+'</div><button class="btn danger" data-act="clear" style="width:100%;margin-top:18px">Vider la case</button></div>';}
 
@@ -1128,7 +1151,7 @@ function weekRows(wk,onlyAgency){
     if(e.c==='gerant')return;
     if(onlyAgency&&!isAgency(e.c))return;
     for(d=0;d<7;d++){
-      sh=getp(S,['weeks',wk,'shifts',e.id,'d'+d]);t=absCode(sh);
+      sh=shAt(wk,e.id,d);t=absCode(sh);
       if(sh&&sh.a){cells.push({t:xlShift(sh)+(cmH(sh)?' + CM'+fmtN(cmH(sh))+'H':''),k:'s',cm:cmH(sh)?1:0});any=true;hasShift=true;}
       else if(t){cells.push({t:(t==='M'?'CM':t)+(absH(sh)!==8?fmtN(absH(sh))+'H':''),k:t});any=true;}
       else if(leaveOn(e.id,addDays(wk,d))){cells.push({t:'Congé',k:'l'});any=true;}
