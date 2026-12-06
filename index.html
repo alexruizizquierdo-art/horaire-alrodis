@@ -863,6 +863,8 @@ function etpContract(f,t){
     d=addDays(d,1);}
   return {etp:days?sum/days:0,n:Object.keys(cnt).length,miss:Object.keys(miss).filter(function(k){return !cnt[k];}).map(function(k){return miss[k];})};}
 function etpAllMin(r){return r.ag+r.ot+r.agA+r.otA;}
+/* ETP écrit dans l'Excel : heures prestées seulement (comme la colonne Total), sans absences */
+function etpWorkedMin(r){return r.ag+r.ot;}
 function etpVal(min,days){return days>0?min/60/(ftwH()*days/7):0;}
 function etpBounds(){
   var m=V.em,y,ym,l;
@@ -880,7 +882,7 @@ function mgrEtp(){
   if(!b)return h+'<p class="empty">Choisissez deux dates (début avant fin).</p>';
   r=etpMin(b.f,b.t);tot=etpAllMin(r);
   eAg=etpVal(r.ag+r.agA,r.days);eOt=etpVal(r.ot+r.otA,r.days);eAll=etpVal(tot,r.days);eAllA=etpVal(r.ag+r.ot,r.days);
-  h+='<div class="card etp"><div class="etpbig">'+fmtN(eAll)+' <small>ETP</small></div><p class="mute" style="margin:0">Heures prestées + absences payées (maladie, CP, F, RF). Absences non justifiées (ANJ) et personnes payées par la mutuelle exclues. '+fmtH(tot)+' h payées ÷ ('+ftwH()+' h × '+r.days+' j ÷ 7) = '+fmtN(eAll)+'</p>';
+  h+='<div class="card etp"><div class="etpbig">'+fmtN(eAll)+' <small>ETP</small></div><p class="mute" style="margin:0">Heures prestées + absences payées (maladie, CP, F, RF). Absences non justifiées (ANJ) et personnes payées par la mutuelle exclues. L’ETP écrit dans l’Excel ne compte que les heures prestées (ligne « Dont heures prestées seulement »). '+fmtH(tot)+' h payées ÷ ('+ftwH()+' h × '+r.days+' j ÷ 7) = '+fmtN(eAll)+'</p>';
   h+='<div class="mine"><b>Intérim (agence)</b><span>'+fmtN(eAg)+' ETP · '+fmtH(r.ag+r.agA)+' h</span></div><div class="mine"><b>Autres (ALRODIS)</b><span>'+fmtN(eOt)+' ETP · '+fmtH(r.ot+r.otA)+' h</span></div>';
   h+='<div class="mine"><b>Dont heures prestées seulement ('+fmtH(r.ag+r.ot)+' h)</b><span>'+fmtN(eAllA)+' ETP</span></div></div>';
   bs=etpContract(b.f,b.t);
@@ -910,7 +912,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 06/12 13h15',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 06/12 13h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1321,7 +1323,7 @@ function xlClone(src){
 /* ETP de la semaine ENTIÈRE (heures des 7 jours ÷ temps plein) : identique dans les deux feuilles d'une semaine à cheval */
 function etpWrite(X,xml,c0,wk,info){
   var tot=0,hv,ft=ftwH(),ref=colName(c0+7)+'22',st,res;
-  tot=etpAllMin(etpMin(wk,addDays(wk,6)));
+  tot=etpWorkedMin(etpMin(wk,addDays(wk,6)));
   X._xml=xml;
   if(!tot)return;
   hv=Math.round(tot/60*100)/100;
@@ -1578,7 +1580,7 @@ function monthXlsx(ym){
     sum=0;people.forEach(function(e){if(e.c==='gerant')return;for(i=0;i<7;i++){date=addDays(wks[b],i);sh=entryOn(e.id,date);if(sh&&sh.a&&(isAgency(e.c)||date.slice(0,7)===ym))sum+=Math.round(shiftMin(sh)/60*100)/100;}});
     sum=Math.round(sum*100)/100;
     mxPut(rows,c0+7,row,{f:'SUM('+colName(c0+7)+'4:'+colName(c0+7)+nRows+')',v:sum},25);
-    rr=etpMin(wks[b],addDays(wks[b],6));mt=Math.round(etpAllMin(rr)/60*100)/100;
+    rr=etpMin(wks[b],addDays(wks[b],6));mt=Math.round(etpWorkedMin(rr)/60*100)/100;
     mxPut(rows,c0+7,row+1,{f:mt+'/'+ftw,v:Math.round(mt/ftw*10000)/10000},25);}
   mxPut(rows,ctot,row,{f:'SUM('+wkTotCols.map(function(c){return colName(c)+row;}).join(',')+')',v:0},25);
   /* total mois : valeur mise en cache calculée */
@@ -1614,7 +1616,7 @@ function monthXlsx(ym){
     mxPut(r2,1,k,{t:'Employé'},18);mxPut(r2,2,k,{t:'Contrat'},18);mxPut(r2,3,k,{t:'Heures (semaines entières)'},18);k++;
     ag.forEach(function(e){var hm=agencyMin(ym,e);if(!hm)return;mxPut(r2,1,k,{t:e.n},17);mxPut(r2,2,k,{t:CT[e.c]||''},17);mxPut(r2,3,k,{n:Math.round(hm/60*100)/100},16);k++;});
     k++;}
-  rr=etpMin(days[0],last);mt=Math.round(etpAllMin(rr)/60*100)/100;
+  rr=etpMin(days[0],last);mt=Math.round(etpWorkedMin(rr)/60*100)/100;
   mxPut(r2,1,k,{t:'ETP du mois'},20);mxPut(r2,2,k,{t:'heures payées ÷ ('+ftw+' h × '+days.length+' j ÷ 7)'},17);
   mxPut(r2,3,k,{f:mt+'/('+ftw+'*'+days.length+'/7)',v:Math.round(mt/(ftw*days.length/7)*10000)/10000},19);
   sheet2=mxSheet(r2,[[1,1,16],[2,2,20],[3,10,18]],false);
