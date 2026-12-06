@@ -156,7 +156,7 @@ table.grid{border-collapse:separate;border-spacing:0;width:100%;min-width:660px}
 .cell.rf{background:var(--teal-s);color:var(--teal);font-weight:700}
 .cell.fe{background:var(--slate-s);color:var(--slate);font-weight:700}
 .cell.warn{box-shadow:inset 0 0 0 2px #e8920c}
-.grid.edit td.ce{position:relative}.ok1{position:absolute;left:3px;top:3px;z-index:2;width:20px;height:20px;border-radius:50%;border:0;background:var(--green);color:#fff;font:700 12px/20px sans-serif;padding:0;box-shadow:0 1px 3px rgba(0,0,0,.3)}.ok1:active{filter:brightness(.9)}
+.grid.edit td.ce{position:relative}.ok1{position:absolute;left:3px;top:3px;z-index:2;width:20px;height:20px;border-radius:50%;border:2px solid var(--green);background:#fff;color:var(--green);font:700 12px/20px sans-serif;padding:0;box-shadow:0 1px 3px rgba(0,0,0,.3)}.ok1:active{filter:brightness(.9)}
 .cell:active{filter:brightness(.95)}
 .wm{position:absolute;left:4px;top:2px;color:#d97706;font-size:12px;line-height:1.2;font-weight:800}
 .hint{position:absolute;right:3px;top:3px;width:15px;height:15px;border-radius:50%;font:700 9px/15px -apple-system,sans-serif;font-style:normal;text-align:center}
@@ -381,6 +381,8 @@ var UNDO=[],UNDOING=false;
 function undoNote(path){var m=/^weeks\/([^\/]+)\/shifts(?:\/([^\/]+)(?:\/d(\d))?)?$/.exec(path),e;if(!m)return '';if(m[2]&&m[3]!==undefined){e=empById(m[2]);return ' : '+(e?e.n:'case')+', '+dmy(addDays(m[1],+m[3]));}return ' (semaine entière)';}
 function put(path,val){
   if(val===undefined)val=null;
+  var mSk=/^weeks\/([^\/]+)\/avail\/([^\/]+)\/(d\d)/.exec(path);
+  if(mSk&&getp(S,['weeks',mSk[1],'skip',mSk[2],mSk[3]]))put('weeks/'+mSk[1]+'/skip/'+mSk[2]+'/'+mSk[3],null);
   if(!UNDOING&&/^weeks\/[^\/]+\/shifts(\/|$)/.test(path)){var o0=getp(S,path.split('/')),oj=(o0===undefined||o0===null)?null:JSON.parse(JSON.stringify(o0));if(JSON.stringify(oj)!==JSON.stringify(val===null?null:JSON.parse(JSON.stringify(val)))){UNDO.push({p:path,o:oj});if(UNDO.length>40)UNDO.shift();}}
   setPath(S,path.split('/'),val);
   lsSet(LS_DATA,JSON.stringify(S));
@@ -627,6 +629,7 @@ function avOk(wk,e,d){
   var av=getp(S,['weeks',wk,'avail',e.id,'d'+d]),sh=getp(S,['weeks',wk,'shifts',e.id,'d'+d]);
   if(!av||av.s!=='h'||!av.a||!av.b||av.a===av.b)return null;
   if(sh&&(sh.a||sh.t))return null;
+  if(getp(S,['weeks',wk,'skip',e.id,'d'+d]))return null;
   if(leaveOn(e.id,addDays(wk,d))||!inContract(e,addDays(wk,d)))return null;
   return {a:av.a,b:av.b};}
 function avPending(wk){var out=[];emps().forEach(function(e){var d;if(e.c==='gerant')return;for(d=0;d<7;d++){if(avOk(wk,e,d))out.push([e.id,d]);}});return out;}
@@ -902,7 +905,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 05/12 12h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 05/12 18h45',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1758,7 +1761,9 @@ function readHours(){var el=byId('ah'),v=el?parseFloat(String(el.value).replace(
 function setShift(val){
   var sh=V.sheet,c0;if(!sh)return;V.sheet=null;
   if(val&&val.a){c0=getp(S,['weeks',V.wk,'shifts',sh.e,'d'+sh.d]);if(val.cm===undefined&&c0&&c0.a&&cmH(c0))val.cm=c0.cm;if(val.cm===0)delete val.cm;}
-  put('weeks/'+V.wk+'/shifts/'+sh.e+'/d'+sh.d,val);}
+  put('weeks/'+V.wk+'/shifts/'+sh.e+'/d'+sh.d,val);
+  if(val===null||val===undefined)put('weeks/'+V.wk+'/skip/'+sh.e+'/d'+sh.d,true);
+  else if(getp(S,['weeks',V.wk,'skip',sh.e,'d'+sh.d]))put('weeks/'+V.wk+'/skip/'+sh.e+'/d'+sh.d,null);}
 function copyPrev(){
   var prev=addDays(V.wk,-7),src=getp(S,['weeks',prev,'shifts'])||{},out={},k,d,n=0,cur=getp(S,['weeks',V.wk,'shifts']);
   for(k in src){if(src.hasOwnProperty(k)){for(d=0;d<7;d++){var s=src[k]&&src[k]['d'+d];if(s&&s.a){out[k]=out[k]||{};out[k]['d'+d]={a:s.a,b:s.b};n++;}}}}
@@ -1861,7 +1866,7 @@ function act(a,el){
     case 'custom':{var s=byId('cs').value,en=byId('ce').value;if(!s||!en||s===en){toast('Indiquez une heure de début et de fin');break;}setShift({a:s,b:en});break;}
     case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']);put('weeks/'+V.wk+'/pub',pub?null:true);toast(pub?'Horaire dépublié':'Horaire publié');break;}
     case 'copy-prev':copyPrev();break;
-    case 'undo':{var uu=UNDO.pop(),uw;if(!uu){toast('Rien à annuler');break;}uw=/^weeks\/([^\/]+)\//.exec(uu.p);if(uw)V.wk=uw[1];UNDOING=true;try{put(uu.p,uu.o);}finally{UNDOING=false;}toast('Modification annulée'+undoNote(uu.p));break;}
+    case 'undo':{var uu=UNDO.pop(),uw;if(!uu){toast('Rien à annuler');break;}uw=/^weeks\/([^\/]+)\//.exec(uu.p);if(uw)V.wk=uw[1];UNDOING=true;try{put(uu.p,uu.o);if(uu.o&&/\/shifts\/[^\/]+\/d\d$/.test(uu.p)&&getp(S,uu.p.replace('/shifts/','/skip/').split('/')))put(uu.p.replace('/shifts/','/skip/'),null);}finally{UNDOING=false;}toast('Modification annulée'+undoNote(uu.p));break;}
     case 'print':render();window.print();break;
     case 'csv':csv();break;
     case 'lv-ok':put('leaves/'+id+'/s','ok');toast('Congé accepté');break;
