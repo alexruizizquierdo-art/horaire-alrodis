@@ -522,6 +522,22 @@ function contractBanner(){
     t=a.n>=0?(a.n===0?'se termine aujourd’hui':'se termine le '+dmy(a.end)+' (dans '+a.n+' j)'):'terminé le '+dmy(a.end)+' (depuis '+(-a.n)+' j)';
     h+='<li><b>'+esc(a.e.n)+'</b> : contrat '+t+(isAgency(a.e.c)?'. À transmettre à Team One.':'. Prolongation et Dimona à faire.')+(a.fut?' <b>Shift déjà planifié le '+dmy(a.fut)+', après la fin.</b>':'')+'</li>';}
   return h+'</ul><p class="mute" style="margin:6px 0 0">Ajoutez la nouvelle période dans Équipe pour retirer l’alerte.</p></div>';}
+/* heures à récupérer : CDI/CDD qui prestent plus que leur contrat sur la semaine (heures prestées + certificat partiel, absences exclues) ; arrondi au quart d'heure */
+function recupWeek(wk){
+  var out=[],list=allEmps(),i,e,w,c,x;
+  for(i=0;i<list.length;i++){e=list[i];
+    if(!(e.c==='cdi'||e.c==='cdd')||!(e.h>0))continue;
+    if(e.out&&addDays(wk,6)>e.out)continue;
+    w=weekMin(wk,e.id)+weekCm(wk,e.id);c=Math.round(e.h*60);x=w-c;
+    if(x>=15)out.push({e:e,worked:w,contract:c,extra:Math.round(x/15)*15});}
+  return out;}
+function recupTxt(r){return esc(r.e.n)+' <b>+'+fmtN(r.extra/60)+' h</b> ('+fmtH(r.worked)+' h prévues pour '+fmtN(r.contract/60)+' h de contrat)';}
+function recupBanner(wk){
+  var l=recupWeek(wk),h,i;
+  if(!l.length)return '';
+  h='<div class="notice warnn"><b>Heures à récupérer — semaine '+isoWeek(wk)+'</b><ul>';
+  for(i=0;i<l.length;i++)h+='<li>'+recupTxt(l[i])+'</li>';
+  return h+'</ul><p class="mute" style="margin:6px 0 0">À inscrire dans l’onglet « HEURES A RECUPERER » (colonne SEM '+isoWeek(wk)+'). C’est fait automatiquement avec « Ajouter au fichier Excel ». Quand la personne récupère ses heures, inscrivez-les en négatif dans cet onglet.</p></div>';}
 function inContract(e,date){
   var ps,i;if(noContract(e))return true;ps=cpList(e);if(!ps.length)return true;
   for(i=0;i<ps.length;i++){if(ps[i].f<=date&&(!ps[i].t||ps[i].t>=date))return true;}
@@ -935,7 +951,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 06/12 14h10',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 07/12 11h45',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -988,7 +1004,7 @@ function mgrActivite(){
   return h+'</div>';}
 function mgrHoraire(){
   if(V.hv==='m'){if(!V.hmo)V.hmo=iso(addDaysD(parse(V.wk),3)).slice(0,7);return mgrMois();}
-  var wk=V.wk,pub=getp(S,['weeks',wk,'pub']),h=contractBanner()+hvTog()+weekNav(wk);
+  var wk=V.wk,pub=getp(S,['weeks',wk,'pub']),h=contractBanner()+recupBanner(wk)+hvTog()+weekNav(wk);
   if(!emps().length)return h+'<div class="card empty-card"><b>Aucun employé</b><p>Ajoutez d’abord l’équipe dans l’onglet Équipe.</p></div>';
   h+='<div class="actions">'+(pub?'<span class="pill p-ok">Publié</span><button class="btn sm" data-act="publish">Dépublier</button>':'<span class="pill p-draft">Brouillon</span><button class="btn sm pri" data-act="publish">Publier l’horaire</button>')+'<button class="btn sm" data-act="copy-prev">Copier la semaine précédente</button>'+(UNDO.length?'<button class="btn sm" data-act="undo">↩ Annuler la dernière modification ('+UNDO.length+')</button>':'')+'<button class="btn sm" data-act="print">Imprimer</button><button class="btn sm" data-act="csv">Export Excel (CSV)</button></div>';
   var np=avPending(wk).length;
@@ -1458,6 +1474,46 @@ function xlDoMonth(X,ym,wk){
     var info={name:nm,created:false};
     xml=xlApply(X,xml,ym,wk,info);X.zip.file(sh.path,xml);X.rep.sheets.push(info);
   });}
+/* onglet « HEURES A RECUPERER » : noms en colonne A, une colonne « SEM n » par semaine ; seules les heures en plus (positives) sont écrites, les récupérations (négatives) ne sont jamais touchées */
+function xlRecup(X,wk){
+  var sh=xlFindSheet(X,'HEURES A RECUPERER'),n=isoWeek(wk),list=recupWeek(wk),all;
+  X.rep.recup=[];
+  if(!sh){if(list.length)X.rep.warn.push('Heures à récupérer ('+list.map(function(r){return r.e.n+' +'+fmtN(r.extra/60)+' h';}).join(', ')+') : la feuille « HEURES A RECUPERER » est introuvable dans le fichier, rien n’a été écrit.');return Promise.resolve();}
+  return xlText(X.zip,sh.path).then(function(xml){
+    var col=0,c,g,rows={},r,lab,i,e,key,row,ref,old,v,ov,rec,sum,cc,B,cg,styleRef,changed=0,rowsDone={};
+    for(r=1;r<=3&&!col;r++){for(c=2;c<=70;c++){g=xlGet(xml,colName(c)+r,X.ss);if(g&&xlNorm(g.text)==='SEM'+n){col=c;break;}}}
+    if(!col){X.rep.warn.push('Heures à récupérer : la colonne « SEM '+n+' » est introuvable dans l’onglet HEURES A RECUPERER.');return;}
+    for(r=3;r<=60;r++){g=xlGet(xml,'A'+r,X.ss);if(g&&g.text)rows[r]=noAcc(g.text);}
+    function find(name){var k,nm=noAcc(name);for(k in rows){if(rows.hasOwnProperty(k)&&rows[k].length>=3&&(nm===rows[k]||nm.indexOf(rows[k])===0||rows[k].indexOf(nm)===0))return +k;}return 0;}
+    function put1(row,val,txt){
+      var ref=colName(col)+row,res;
+      styleRef=xlGet(xml,colName(col+1)+row,X.ss)||xlGet(xml,colName(col-1)+row,X.ss);
+      res=xlSet(xml,ref,val===null?null:{n:val},styleRef&&styleRef.style);
+      if(res.missing||res.skipped)return false;xml=res.xml;rowsDone[row]=1;return true;}
+    list.forEach(function(rc){
+      row=find(rc.e.n);v=rc.extra/60;
+      if(!row){X.rep.recup.push({k:'w',t:rc.e.n+' : pas de ligne dans l’onglet HEURES A RECUPERER, +'+fmtN(v)+' h non inscrites.'});return;}
+      old=xlGet(xml,colName(col)+row,X.ss);ov=old&&old.raw!==''?parseFloat(String(old.raw).replace(',','.')):0;
+      if(ov===v){X.rep.recup.push({k:'o',t:rc.e.n+' : +'+fmtN(v)+' h déjà inscrites en SEM '+n+'.'});return;}
+      if(ov<0){X.rep.recup.push({k:'w',t:rc.e.n+' : SEM '+n+' contient '+fmtN(ov)+' h (récupération), +'+fmtN(v)+' h non inscrites. À vérifier.'});return;}
+      if(put1(row,v)){changed++;X.rep.recup.push({k:'o',t:rc.e.n+' : +'+fmtN(v)+' h inscrites en SEM '+n+(ov>0?' (remplace '+fmtN(ov)+' h)':'')+'.'});}
+    });
+    /* personnes en CDI/CDD sans heures en plus dans l'appli mais avec des heures positives déjà inscrites cette semaine : signalé, jamais effacé */
+    allEmps().forEach(function(e){
+      if(!(e.c==='cdi'||e.c==='cdd')||list.some(function(rc){return rc.e.id===e.id;}))return;
+      row=find(e.n);if(!row)return;
+      old=xlGet(xml,colName(col)+row,X.ss);ov=old&&old.raw!==''?parseFloat(String(old.raw).replace(',','.')):0;
+      if(ov>0)X.rep.recup.push({k:'w',t:e.n+' : '+fmtN(ov)+' h inscrites en SEM '+n+' mais l’horaire de l’appli ne dépasse pas le contrat (non modifié).'});
+    });
+    /* total (colonne B) : si c'est un nombre saisi à la main, on le remplace par la somme des semaines pour qu'il reste juste */
+    Object.keys(rowsDone).forEach(function(k){
+      B=xlGet(xml,'B'+k,X.ss);sum=0;
+      for(cc=4;cc<=60;cc++){cg=xlGet(xml,colName(cc)+k,X.ss);if(cg&&cg.raw!==''&&(!cg.type||cg.type==='n')){v=parseFloat(cg.raw);if(!isNaN(v))sum+=v;}}
+      sum=Math.round(sum*100)/100;
+      if(B&&!/<f/.test((cellRe('B'+k).exec(xml)||[0,0,''])[2]||'')){xml=xlSet(xml,'B'+k,{f:'SUM(D'+k+':BC'+k+')',v:sum}).xml;}
+    });
+    if(changed)X.zip.file(sh.path,xml);
+  });}
 function xlProcess(zip,wk){
   XO=7;
   var X={zip:zip,rep:{sheets:[],warn:[],miss:{}}},months=[],i,ym,chain;
@@ -1468,6 +1524,7 @@ function xlProcess(zip,wk){
     X.wb=r[0];X.rels=r[1];X.ct=r[2];X.ss=xlShared(r[3]);X.sheets=xlSheetList(X.wb,X.rels);
     chain=Promise.resolve();
     months.forEach(function(m){chain=chain.then(function(){return xlDoMonth(X,m,wk);});});
+    chain=chain.then(function(){return xlRecup(X,wk);});
     return chain;
   }).then(function(){
     /* Excel reconstruit lui-même la chaîne de calcul et recalcule tout à l'ouverture */
@@ -1704,6 +1761,7 @@ function xlHtml(){
       if(s.unmatched&&s.unmatched.length)h+='<li class="wl">Lignes de '+esc(s.name)+' sans équipier dans l’appli (non modifiées) : '+esc(s.unmatched.join(', '))+'</li>';
       if(s.skipped)h+='<li class="wl">'+s.skipped+' case(s) à formule partagée ignorée(s) dans '+esc(s.name)+'.</li>';
     }
+    for(i=0;i<(rep.recup||[]).length;i++)h+='<li class="'+(rep.recup[i].k==='w'?'wl':'okl')+'"><b>Heures à récupérer</b> : '+esc(rep.recup[i].t)+'</li>';
     miss=Object.keys(rep.miss);
     if(miss.length)h+='<li class="wl">Pas de ligne dans le fichier pour : '+esc(miss.join(', '))+'. Ajoutez leur prénom dans la colonne des noms pour qu’ils soient inclus.</li>';
     for(i=0;i<rep.warn.length;i++)h+='<li class="wl">'+esc(rep.warn[i])+'</li>';
@@ -1894,7 +1952,7 @@ function act(a,el){
     case 'cm-set':{var cmS=V.sheet,cmC=cmS&&getp(S,['weeks',V.wk,'shifts',cmS.e,'d'+cmS.d]),cmV=parseFloat(String((byId('cmh')||{}).value||'').replace(',','.'));if(!cmC||!cmC.a)break;if(!(cmV>0)||cmV>24){toast('Indiquez le nombre d’heures du certificat');break;}setShift({a:cmC.a,b:cmC.b,cm:Math.round(cmV*4)/4});break;}
     case 'cm-clear':{var cmS2=V.sheet,cmC2=cmS2&&getp(S,['weeks',V.wk,'shifts',cmS2.e,'d'+cmS2.d]);if(!cmC2||!cmC2.a)break;setShift({a:cmC2.a,b:cmC2.b,cm:0});break;}
     case 'custom':{var s=byId('cs').value,en=byId('ce').value;if(!s||!en||s===en){toast('Indiquez une heure de début et de fin');break;}setShift({a:s,b:en});break;}
-    case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']);put('weeks/'+V.wk+'/pub',pub?null:Date.now());toast(pub?'Horaire dépublié':'Horaire publié');break;}
+    case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']),rl=pub?[]:recupWeek(V.wk),rt='',ri;put('weeks/'+V.wk+'/pub',pub?null:Date.now());for(ri=0;ri<rl.length;ri++)rt+=(ri?', ':'')+rl[ri].e.n+' +'+fmtN(rl[ri].extra/60)+' h';toast(pub?'Horaire dépublié':(rl.length?'Horaire publié · heures à récupérer : '+rt:'Horaire publié'));break;}
     case 'copy-prev':copyPrev();break;
     case 'undo':{var uu=UNDO.pop(),uw;if(!uu){toast('Rien à annuler');break;}uw=/^weeks\/([^\/]+)\//.exec(uu.p);if(uw)V.wk=uw[1];UNDOING=true;try{put(uu.p,uu.o);if(uu.o&&/\/shifts\/[^\/]+\/d\d$/.test(uu.p)&&getp(S,uu.p.replace('/shifts/','/skip/').split('/')))put(uu.p.replace('/shifts/','/skip/'),null);}finally{UNDOING=false;}toast('Modification annulée'+undoNote(uu.p));break;}
     case 'print':render();window.print();break;
