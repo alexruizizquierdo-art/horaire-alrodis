@@ -529,9 +529,9 @@ function recHours(wk,eid){var t=0,d,sh;for(d=0;d<7;d++){sh=shAt(wk,eid,d);if(sh&
 function recupWeek(wk){
   var out=[],list=allEmps(),i,e,w,c,x,rc;
   for(i=0;i<list.length;i++){e=list[i];
-    if(!(e.c==='cdi'||e.c==='cdd')||!(e.h>0))continue;
+    if(e.c==='etu'||e.c==='flexi'||e.c==='interim'||e.c==='flexiag'||e.c==='gerant')continue;
     if(e.out&&addDays(wk,6)>e.out)continue;
-    w=weekMin(wk,e.id)+weekCm(wk,e.id);c=Math.round(e.h*60);x=w-c;x=(x>=15)?Math.round(x/15)*15:0;rc=recHours(wk,e.id);
+    w=weekMin(wk,e.id)+weekCm(wk,e.id);c=Math.round((e.h>0?e.h:ftwH())*60);x=w-c;x=(x>=15)?Math.round(x/15)*15:0;rc=recHours(wk,e.id);
     if(x>0||rc>0)out.push({e:e,worked:w,contract:c,extra:x,rec:rc});}
   return out;}
 function recupNet(r){return (r.extra-r.rec)/60;}
@@ -959,7 +959,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 07/12 12h05',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 12/12 21h45',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1509,7 +1509,7 @@ function xlRecup(X,wk){
     });
     /* personnes en CDI/CDD sans écart dans l'appli mais avec des heures positives déjà inscrites cette semaine : signalé, jamais effacé */
     allEmps().forEach(function(e){
-      if(!(e.c==='cdi'||e.c==='cdd')||list.some(function(rc){return rc.e.id===e.id;}))return;
+      if(e.c==='etu'||e.c==='flexi'||e.c==='interim'||e.c==='flexiag'||e.c==='gerant'||list.some(function(rc){return rc.e.id===e.id;}))return;
       row=find(e.n);if(!row)return;
       old=xlGet(xml,colName(col)+row,X.ss);ov=old&&old.raw!==''?parseFloat(String(old.raw).replace(',','.')):0;
       if(ov>0)X.rep.recup.push({k:'w',t:e.n+' : '+fmtN(ov)+' h inscrites en SEM '+n+' mais l’horaire de l’appli ne dépasse pas le contrat (non modifié).'});
