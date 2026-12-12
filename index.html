@@ -526,26 +526,53 @@ function contractBanner(){
   return h+'</ul><p class="mute" style="margin:6px 0 0">Ajoutez la nouvelle période dans Équipe pour retirer l’alerte.</p></div>';}
 /* heures à récupérer : CDI/CDD qui prestent plus que leur contrat sur la semaine (heures prestées + certificat partiel, absences exclues) ; arrondi au quart d'heure */
 function recHours(wk,eid){var t=0,d,sh;for(d=0;d<7;d++){sh=shAt(wk,eid,d);if(sh&&!sh.a&&absCode(sh)==='R')t+=Math.round(absH(sh)*60);}return t;}
+function paidAbsMin(wk,eid){var t=0,d,sh,c;for(d=0;d<7;d++){sh=shAt(wk,eid,d);c=(sh&&!sh.a)?absCode(sh):'';if(c&&c!=='ANJ')t+=Math.round(absH(sh)*60);}return t;}
 function recupWeek(wk){
-  var out=[],list=allEmps(),i,e,w,c,x,rc;
+  var out=[],list=allEmps(),pub=!!getp(S,['weeks',wk,'pub']),i,e,w,c,x,rc,sh,ab;
   for(i=0;i<list.length;i++){e=list[i];
     if(e.c==='etu'||e.c==='flexi'||e.c==='interim'||e.c==='flexiag'||e.c==='gerant')continue;
     if(e.out&&addDays(wk,6)>e.out)continue;
     w=weekMin(wk,e.id)+weekCm(wk,e.id);c=Math.round((e.h>0?e.h:ftwH())*60);x=w-c;x=(x>=15)?Math.round(x/15)*15:0;rc=recHours(wk,e.id);
-    if(x>0||rc>0)out.push({e:e,worked:w,contract:c,extra:x,rec:rc});}
+    /* horaire publié sous le contrat (heures prestées + absences payées) : récupération des heures en plus, si un solde positif existe */
+    sh=0;if(pub&&w>0&&!x){ab=paidAbsMin(wk,e.id);sh=c-w-ab;sh=(sh>=15)?Math.round(sh/15)*15:0;}
+    if(x>0||rc>0||sh>0)out.push({e:e,worked:w,contract:c,extra:x,rec:rc,short:sh});}
   return out;}
-function recupNet(r){return (r.extra-r.rec)/60;}
+function recupBal(eid){var o=getp(S,['recup',eid]);return (o&&typeof o.b==='number')?o:null;}
+/* solde d'heures à récupérer : dernier solde lu dans l'Excel, puis les semaines planifiées depuis (heures en plus, récupérations, horaire sous contrat publié) jusqu'à la semaine affichée */
+function recupProj(eid,wk){
+  var bl=recupBal(eid),b,m,i,l,j,r,d;
+  if(!bl||!bl.m)return null;
+  b=bl.b;m=bl.m;
+  if(wk<=m)return b;
+  for(i=0;i<60&&m<wk;i++){m=addDays(m,7);l=recupWeek(m);
+    for(j=0;j<l.length;j++){r=l[j];if(r.e.id!==eid)continue;
+      d=(r.extra-r.rec)/60;
+      if(r.short>0)d-=Math.min(r.short/60,Math.max(0,b+d));
+      b+=d;}}
+  return Math.round(b*100)/100;}
+function recupSoldes(wk){
+  var out=[],list=allEmps(),i,e,v,bl;
+  for(i=0;i<list.length;i++){e=list[i];bl=recupBal(e.id);if(!bl)continue;
+    v=recupProj(e.id,wk);if(v!==null&&v>=0.25)out.push({e:e,v:v,bl:bl});}
+  return out;}
+function recupNet(r,auto){return (r.extra-r.rec-(auto===undefined?r.short:auto))/60;}
 function recupSgn(v){return (v>0?'+':v<0?'−':'')+fmtN(Math.abs(v));}
-function recupTxt(r){var t=esc(r.e.n)+' : ';
+function recupTxt(r,wk){var t=esc(r.e.n)+' : ';
   if(r.extra>0)t+='<b>+'+fmtN(r.extra/60)+' h</b> ('+fmtH(r.worked)+' h prévues pour '+fmtN(r.contract/60)+' h de contrat)';
   if(r.rec>0)t+=(r.extra>0?' · ':'')+'<b>−'+fmtN(r.rec/60)+' h</b> récupérées (R)';
+  if(r.short>0){var bl=recupBal(r.e.id);t+='<b>−'+fmtN(r.short/60)+' h</b> ('+fmtH(r.worked)+' h prévues pour '+fmtN(r.contract/60)+' h de contrat : heures en plus récupérées) '+(bl?'<span class="mute">'+(bl.w===isoWeek(wk)?'inscrit dans l’Excel · solde : ':'solde connu au dernier ajout Excel : ')+fmtN(bl.b)+' h</span>':'<span class="mute">solde à vérifier dans l’Excel</span>');}
   return t;}
 function recupBanner(wk){
-  var l=recupWeek(wk),h,i;
-  if(!l.length)return '';
-  h='<div class="notice warnn"><b>Heures à récupérer — semaine '+isoWeek(wk)+'</b><ul>';
-  for(i=0;i<l.length;i++)h+='<li>'+recupTxt(l[i])+'</li>';
-  return h+'</ul><p class="mute" style="margin:6px 0 0">Écrit dans l’onglet « HEURES A RECUPERER » (colonne SEM '+isoWeek(wk)+') avec « Ajouter au fichier Excel » : en positif pour les heures en plus, en négatif pour les heures récupérées (absence « R »).</p></div>';}
+  var l=recupWeek(wk),sd=recupSoldes(wk),h='',i,dt;
+  if(!l.length&&!sd.length)return '';
+  h='<div class="notice warnn">';
+  if(l.length){h+='<b>Heures à récupérer — semaine '+isoWeek(wk)+'</b><ul>';
+    for(i=0;i<l.length;i++)h+='<li>'+recupTxt(l[i],wk)+'</li>';
+    h+='</ul><p class="mute" style="margin:6px 0 0">Écrit dans l’onglet « HEURES A RECUPERER » (colonne SEM '+isoWeek(wk)+') avec « Ajouter au fichier Excel » : en positif pour les heures en plus, en négatif pour les heures récupérées (absence « R », ou horaire publié sous le contrat si la personne a un solde positif).</p>';}
+  if(sd.length){h+='<b'+(l.length?' style="display:block;margin-top:10px"':'')+'>Heures supplémentaires pas encore récupérées</b><ul>';
+    for(i=0;i<sd.length;i++){dt=new Date(sd[i].bl.t||0);h+='<li>'+esc(sd[i].e.n)+' : <b>'+fmtN(sd[i].v)+' h</b> à récupérer</li>';}
+    h+='</ul><p class="mute" style="margin:6px 0 0">Solde lu dans l’Excel au dernier « Ajouter au fichier Excel », mis à jour avec les semaines planifiées depuis. Il disparaît quand les heures sont récupérées.</p>';}
+  return h+'</div>';}
 function inContract(e,date){
   var ps,i;if(noContract(e))return true;ps=cpList(e);if(!ps.length)return true;
   for(i=0;i<ps.length;i++){if(ps[i].f<=date&&(!ps[i].t||ps[i].t>=date))return true;}
@@ -959,7 +986,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 12/12 21h45',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 12/12 22h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1499,8 +1526,14 @@ function xlRecup(X,wk){
       styleRef=xlGet(xml,colName(col+1)+row,X.ss)||xlGet(xml,colName(col-1)+row,X.ss);
       res=xlSet(xml,ref,val===null?null:{n:val},styleRef&&styleRef.style);
       if(res.missing||res.skipped)return false;xml=res.xml;rowsDone[row]=1;return true;}
+    function balance(row){var sm=0,k2,g2,v2;for(k2=4;k2<=60;k2++){if(k2===col)continue;g2=xlGet(xml,colName(k2)+row,X.ss);if(g2&&g2.raw!==''&&(!g2.type||g2.type==='n')){v2=parseFloat(g2.raw);if(!isNaN(v2))sm+=v2;}}return Math.round(sm*100)/100;}
     list.forEach(function(rc){
-      row=find(rc.e.n);v=recupNet(rc);
+      var auto=0,bl;
+      row=find(rc.e.n);
+      if(row&&rc.short>0){bl=balance(row);auto=Math.min(rc.short,Math.max(0,Math.floor(bl*4)*15));
+        if(auto<rc.short)X.rep.recup.push({k:auto?'o':'w',t:rc.e.n+' : horaire de '+fmtH(rc.worked)+' h pour '+fmtN(rc.contract/60)+' h de contrat ; solde de '+fmtN(bl)+' h '+(auto?'→ seulement −'+fmtN(auto/60)+' h inscrites.':'→ rien d’inscrit (pas de solde positif).')});}
+      v=recupNet(rc,auto);
+      if(!rc.extra&&!rc.rec&&!auto)return;
       if(!row){X.rep.recup.push({k:'w',t:rc.e.n+' : pas de ligne dans l’onglet HEURES A RECUPERER, '+recupSgn(v)+' h non inscrites.'});return;}
       old=xlGet(xml,colName(col)+row,X.ss);ov=old&&old.raw!==''?parseFloat(String(old.raw).replace(',','.')):0;
       if(ov===v){X.rep.recup.push({k:'o',t:rc.e.n+' : '+recupSgn(v)+' h déjà inscrites en SEM '+n+'.'});return;}
@@ -1521,6 +1554,11 @@ function xlRecup(X,wk){
       sum=Math.round(sum*100)/100;
       if(B&&!/<f/.test((cellRe('B'+k).exec(xml)||[0,0,''])[2]||'')){xml=xlSet(xml,'B'+k,{f:'SUM(D'+k+':BC'+k+')',v:sum}).xml;}
     });
+    allEmps().forEach(function(e){var rw,k3,g3,v3,t3=0;
+      if(e.c==='etu'||e.c==='flexi'||e.c==='interim'||e.c==='flexiag'||e.c==='gerant')return;
+      rw=find(e.n);if(!rw)return;
+      for(k3=4;k3<=60;k3++){g3=xlGet(xml,colName(k3)+rw,X.ss);if(g3&&g3.raw!==''&&(!g3.type||g3.type==='n')){v3=parseFloat(g3.raw);if(!isNaN(v3))t3+=v3;}}
+      try{put('recup/'+e.id,{b:Math.round(t3*100)/100,w:n,m:wk,t:Date.now()});}catch(e9){}});
     if(changed)X.zip.file(sh.path,xml);
   });}
 function xlProcess(zip,wk){
@@ -1961,7 +1999,7 @@ function act(a,el){
     case 'cm-set':{var cmS=V.sheet,cmC=cmS&&getp(S,['weeks',V.wk,'shifts',cmS.e,'d'+cmS.d]),cmV=parseFloat(String((byId('cmh')||{}).value||'').replace(',','.'));if(!cmC||!cmC.a)break;if(!(cmV>0)||cmV>24){toast('Indiquez le nombre d’heures du certificat');break;}setShift({a:cmC.a,b:cmC.b,cm:Math.round(cmV*4)/4});break;}
     case 'cm-clear':{var cmS2=V.sheet,cmC2=cmS2&&getp(S,['weeks',V.wk,'shifts',cmS2.e,'d'+cmS2.d]);if(!cmC2||!cmC2.a)break;setShift({a:cmC2.a,b:cmC2.b,cm:0});break;}
     case 'custom':{var s=byId('cs').value,en=byId('ce').value;if(!s||!en||s===en){toast('Indiquez une heure de début et de fin');break;}setShift({a:s,b:en});break;}
-    case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']),rl=pub?[]:recupWeek(V.wk),rt='',ri;put('weeks/'+V.wk+'/pub',pub?null:Date.now());for(ri=0;ri<rl.length;ri++)rt+=(ri?', ':'')+rl[ri].e.n+' '+recupSgn(recupNet(rl[ri]))+' h';toast(pub?'Horaire dépublié':(rl.length?'Horaire publié · heures à récupérer : '+rt:'Horaire publié'));break;}
+    case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']),rl,rt='',ri;put('weeks/'+V.wk+'/pub',pub?null:Date.now());rl=pub?[]:recupWeek(V.wk);for(ri=0;ri<rl.length;ri++)rt+=(ri?', ':'')+rl[ri].e.n+' '+recupSgn(recupNet(rl[ri]))+' h';toast(pub?'Horaire dépublié':(rl.length?'Horaire publié · heures à récupérer : '+rt:'Horaire publié'));break;}
     case 'copy-prev':copyPrev();break;
     case 'undo':{var uu=UNDO.pop(),uw;if(!uu){toast('Rien à annuler');break;}uw=/^weeks\/([^\/]+)\//.exec(uu.p);if(uw)V.wk=uw[1];UNDOING=true;try{put(uu.p,uu.o);if(uu.o&&/\/shifts\/[^\/]+\/d\d$/.test(uu.p)&&getp(S,uu.p.replace('/shifts/','/skip/').split('/')))put(uu.p.replace('/shifts/','/skip/'),null);}finally{UNDOING=false;}toast('Modification annulée'+undoNote(uu.p));break;}
     case 'print':render();window.print();break;
