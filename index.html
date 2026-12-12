@@ -540,11 +540,10 @@ function recupWeek(wk){
 function recupBal(eid){var o=getp(S,['recup',eid]);return (o&&typeof o.b==='number')?o:null;}
 /* solde d'heures à récupérer : dernier solde lu dans l'Excel, puis les semaines planifiées depuis (heures en plus, récupérations, horaire sous contrat publié) jusqu'à la semaine affichée */
 function recupProj(eid,wk){
-  var bl=recupBal(eid),b,m,i,l,j,r,d;
-  if(!bl||!bl.m)return null;
-  b=bl.b;m=bl.m;
-  if(wk<=m)return b;
-  for(i=0;i<60&&m<wk;i++){m=addDays(m,7);l=recupWeek(m);
+  var bl=recupBal(eid),b=0,m,i,l,j,r,d,ks,first;
+  if(bl&&bl.m){b=bl.b;m=bl.m;if(wk<=m)return b;}
+  else{ks=Object.keys(S.weeks||{}).sort();first=ks.length?ks[0]:null;if(!first||wk<first)return null;m=addDays(first,-7);}
+  for(i=0;i<120&&m<wk;i++){m=addDays(m,7);l=recupWeek(m);
     for(j=0;j<l.length;j++){r=l[j];if(r.e.id!==eid)continue;
       d=(r.extra-r.rec)/60;
       if(r.short>0)d-=Math.min(r.short/60,Math.max(0,b+d));
@@ -552,7 +551,8 @@ function recupProj(eid,wk){
   return Math.round(b*100)/100;}
 function recupSoldes(wk){
   var out=[],list=allEmps(),i,e,v,bl;
-  for(i=0;i<list.length;i++){e=list[i];bl=recupBal(e.id);if(!bl)continue;
+  for(i=0;i<list.length;i++){e=list[i];bl=recupBal(e.id)||{};
+    if(e.c==='etu'||e.c==='flexi'||e.c==='interim'||e.c==='flexiag'||e.c==='gerant')continue;
     v=recupProj(e.id,wk);if(v!==null&&v>=0.25)out.push({e:e,v:v,bl:bl});}
   return out;}
 function recupNet(r,auto){return (r.extra-r.rec-(auto===undefined?r.short:auto))/60;}
@@ -560,7 +560,7 @@ function recupSgn(v){return (v>0?'+':v<0?'−':'')+fmtN(Math.abs(v));}
 function recupTxt(r,wk){var t=esc(r.e.n)+' : ';
   if(r.extra>0)t+='<b>+'+fmtN(r.extra/60)+' h</b> ('+fmtH(r.worked)+' h prévues pour '+fmtN(r.contract/60)+' h de contrat)';
   if(r.rec>0)t+=(r.extra>0?' · ':'')+'<b>−'+fmtN(r.rec/60)+' h</b> récupérées (R)';
-  if(r.short>0){var bl=recupBal(r.e.id);t+='<b>−'+fmtN(r.short/60)+' h</b> ('+fmtH(r.worked)+' h prévues pour '+fmtN(r.contract/60)+' h de contrat : heures en plus récupérées) '+(bl?'<span class="mute">'+(bl.w===isoWeek(wk)?'inscrit dans l’Excel · solde : ':'solde connu au dernier ajout Excel : ')+fmtN(bl.b)+' h</span>':'<span class="mute">solde à vérifier dans l’Excel</span>');}
+  if(r.short>0){var bl=recupBal(r.e.id);t+='<b>−'+fmtN(r.short/60)+' h</b> ('+fmtH(r.worked)+' h prévues pour '+fmtN(r.contract/60)+' h de contrat : heures en plus récupérées) '+(function(){var pv=recupProj(r.e.id,addDays(wk,-7));return pv!==null?'<span class="mute">solde avant cette semaine : '+fmtN(pv)+' h</span>':(bl?'<span class="mute">solde connu : '+fmtN(bl.b)+' h</span>':'<span class="mute">solde à vérifier dans l’Excel</span>');})();}
   return t;}
 function recupBanner(wk){
   var l=recupWeek(wk),sd=recupSoldes(wk),h='',i,dt;
@@ -571,7 +571,7 @@ function recupBanner(wk){
     h+='</ul><p class="mute" style="margin:6px 0 0">Écrit dans l’onglet « HEURES A RECUPERER » (colonne SEM '+isoWeek(wk)+') avec « Ajouter au fichier Excel » : en positif pour les heures en plus, en négatif pour les heures récupérées (absence « R », ou horaire publié sous le contrat si la personne a un solde positif).</p>';}
   if(sd.length){h+='<b'+(l.length?' style="display:block;margin-top:10px"':'')+'>Heures supplémentaires pas encore récupérées</b><ul>';
     for(i=0;i<sd.length;i++){dt=new Date(sd[i].bl.t||0);h+='<li>'+esc(sd[i].e.n)+' : <b>'+fmtN(sd[i].v)+' h</b> à récupérer</li>';}
-    h+='</ul><p class="mute" style="margin:6px 0 0">Solde lu dans l’Excel au dernier « Ajouter au fichier Excel », mis à jour avec les semaines planifiées depuis. Il disparaît quand les heures sont récupérées.</p>';}
+    h+='</ul><p class="mute" style="margin:6px 0 0">Calculé à partir des horaires encodés dans l’appli (heures en plus, récupérations « R » et semaines publiées sous le contrat), ou du solde de l’Excel après un « Ajouter au fichier Excel ». Il disparaît quand les heures sont récupérées.</p>';}
   return h+'</div>';}
 function inContract(e,date){
   var ps,i;if(noContract(e))return true;ps=cpList(e);if(!ps.length)return true;
@@ -709,6 +709,7 @@ function avOk(wk,e,d){
 function avPending(wk){var out=[];emps().forEach(function(e){var d;if(e.c==='gerant')return;for(d=0;d<7;d++){if(avOk(wk,e,d))out.push([e.id,d]);}});return out;}
 function gridHtml(wk,mode,meId){
   var list=(mode==='edit')?emps():empsPub(),h='<table class="grid '+mode+'"><thead><tr><th class="nm">Équipe</th>',d,pres=[0,0,0,0,0,0,0];
+  var sdo={},sdl=(mode==='edit')?recupSoldes(wk):[],sdi;for(sdi=0;sdi<sdl.length;sdi++)sdo[sdl[sdi].e.id]=sdl[sdi].v;
   for(d=0;d<7;d++){h+='<th'+(holName(addDays(wk,d))?' class="hol" title="'+esc(holName(addDays(wk,d)))+'"':'')+'><span class="dn">'+DS[d]+'</span><span class="dd">'+parse(addDays(wk,d)).getDate()+'</span></th>';}
   h+='<th class="tot">Total</th></tr></thead><tbody>';
   list.forEach(function(e){
@@ -720,7 +721,7 @@ function gridHtml(wk,mode,meId){
         h+='<td class="ce">'+(avOk(wk,e,dd)?'<button class="ok1" data-act="av-ok" data-e="'+e.id+'" data-d="'+dd+'" title="Valider ces heures : '+esc(c.rg)+'" aria-label="Valider la dispo de '+esc(e.n)+'">✓</button>':'')+'<button class="cell '+c.cls+(c.warn?' warn':'')+'" data-act="cell" data-e="'+e.id+'" data-d="'+dd+'"'+(c.warn?' title="'+esc(c.warn)+'"':'')+'>'+(c.txt?esc(c.txt):'')+(c.warn?'<b class="wm">!</b>':'')+(c.av?'<i class="hint av-'+c.av+'">'+AV[c.av].c+'</i>':'')+(c.rg&&c.cls==='empty'?'<small class="avr">'+esc(c.rg)+'</small>':'')+(c.nt?'<small class="nt">✎</small>':'')+'</button></td>';
       }else{h+='<td class="c-'+c.cls+'">'+esc(c.txt)+'</td>';}
     }
-    h+='<td class="tot'+(over?' over':'')+'"'+(over?' title="Dépasse les '+fmtN(Math.round(eh*10)/10)+' h du contrat"':'')+'>'+((tm||cmm)?fmtH(tm+cmm)+(cmm?'<br><small class="cmt">dont '+fmtH(cmm)+' CM</small>':''):'')+'</td></tr>';
+    h+='<td class="tot'+(over?' over':'')+'"'+(over?' title="Dépasse les '+fmtN(Math.round(eh*10)/10)+' h du contrat"':'')+'>'+((tm||cmm)?fmtH(tm+cmm)+(cmm?'<br><small class="cmt">dont '+fmtH(cmm)+' CM</small>':''):'')+(sdo[e.id]?'<br><small class="cmt" style="color:#b45309">'+fmtN(sdo[e.id])+' h à récup.</small>':'')+'</td></tr>';
   });
   h+='<tr class="pres"><th class="nm">Présents</th>';
   for(d=0;d<7;d++)h+='<td>'+(pres[d]||'')+'</td>';
@@ -986,7 +987,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 12/12 22h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 12/12 23h05',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
