@@ -598,6 +598,10 @@ function shAt(wk,eid,d){
   if(m===null||m===Math.round(absH(sh)*60))return sh;
   cp={};for(k in sh){if(sh.hasOwnProperty(k))cp[k]=sh[k];}
   cp.h=m/60;cp.cap=1;return cp;}
+/* dernier jour d'absence payée qui complète la semaine à son plafond (ex. vendredi 6 h après 4 jours à 8 h) : les heures sont sous-entendues dans l'appli, mais écrites dans l'Excel */
+function absDone(wk,eid,d){var tot=0,last=-1,i,x,c;
+  for(i=0;i<7;i++){x=shAt(wk,eid,i);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ'){tot+=Math.round(absH(x)*60);last=i;}}
+  return last===d&&tot>=absLimitMin(eid);}
 function absRoom(wk,eid,d){
   var L=absLimitMin(eid),i,x,c;
   for(i=0;i<7;i++){if(i===d)continue;x=getp(S,['weeks',wk,'shifts',eid,'d'+i]);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ')L-=Math.round(absH(x)*60);}
@@ -639,7 +643,7 @@ function cellInfo(wk,e,d){
   var sh=shAt(wk,e.id,d),lv=leaveOn(e.id,addDays(wk,d)),av=getp(S,['weeks',wk,'avail',e.id,'d'+d]),t=absCode(sh);
   var r={cls:'empty',txt:'',warn:'',av:(av&&av.s)||'',rg:(av&&av.s==='h'&&(av.a||av.b))?fmtRange({a:av.a||'00:00',b:av.b||'23:59'}):'',nt:!!(av&&av.n)};
   if(sh&&sh.a){r.cls='shift';r.txt=fmtRange(sh)+(cmH(sh)?' + CM '+fmtN(cmH(sh))+' h':'');r.warn=conflict(e.id,wk,d,sh);}
-  else if(t){r.cls=ABS[t].c;r.txt=t+((absH(sh)!==8&&!sh.cap)?' '+fmtN(absH(sh))+' h':'');}
+  else if(t){r.cls=ABS[t].c;r.txt=t+((absH(sh)!==8&&!sh.cap&&!absDone(wk,e.id,d))?' '+fmtN(absH(sh))+' h':'');}
   else if(lv){r.cls='leave';r.txt='Congé';}
   return r;}
 
@@ -863,7 +867,7 @@ function shareBlob(o){var f;if(!o)return;try{f=new File([o.blob],o.name,{type:'i
 function empImage(me){
   var wk=V.wk,h=weekNav(wk),rows,sig,title,sub,cv;
   if(!getp(S,['weeks',wk,'pub']))return h+'<div class="card empty-card"><b>Pas encore publié</b><p>L’image de l’horaire de cette semaine apparaîtra ici dès que la gestion l’aura publié.</p></div>';
-  rows=weekRows(wk,false);
+  rows=weekRows(wk,false,true);
   if(!rows.length)return h+'<div class="card empty-card"><b>Rien à afficher</b><p>Aucun horaire n’est encodé pour cette semaine.</p></div>';
   sig=wk+'|'+JSON.stringify(rows.map(function(r){return [r.e.n,r.cells,r.tot,r.abs];}));
   if(SIMG&&SIMG.sig===sig)return h+'<div class="card"><h2>Image de l’horaire</h2><p class="mute">Semaine '+isoWeek(wk)+'. Enregistrez-la ou partagez-la.</p><img class="prev" src="'+SIMG.url+'" alt="Horaire de la semaine '+isoWeek(wk)+'"><div class="actions"><button class="btn pri" data-act="simg-dl">Télécharger l’image</button>'+(typeof navigator.share==='function'?'<button class="btn" data-act="simg-share">Partager</button>':'')+'</div></div>';
@@ -987,7 +991,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 13/12 13h35',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 13/12 13h50',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1196,7 +1200,7 @@ function sheetHtml(){
 /* ---------- image de l'horaire ---------- */
 function xlHM(t){var m=toMin(t),h=Math.floor(m/60),mm=m%60;return h+(mm?'H'+pad(mm):'');}
 function xlShift(sh){return xlHM(sh.a)+'-'+xlHM(sh.b);}
-function weekRows(wk,onlyAgency){
+function weekRows(wk,onlyAgency,hideImpl){
   var out=[];
   emps().forEach(function(e){
     var cells=[],any=false,hasShift=false,d,sh,t;
@@ -1205,7 +1209,7 @@ function weekRows(wk,onlyAgency){
     for(d=0;d<7;d++){
       sh=shAt(wk,e.id,d);t=absCode(sh);
       if(sh&&sh.a){cells.push({t:xlShift(sh)+(cmH(sh)?' + CM'+fmtN(cmH(sh))+'H':''),k:'s',cm:cmH(sh)?1:0});any=true;hasShift=true;}
-      else if(t){cells.push({t:(t==='M'?'CM':t)+((absH(sh)!==8&&!sh.cap)?fmtN(absH(sh))+'H':''),k:t});any=true;}
+      else if(t){cells.push({t:(t==='M'?'CM':t)+((absH(sh)!==8&&!(hideImpl&&(sh.cap||absDone(wk,e.id,d))))?fmtN(absH(sh))+'H':''),k:t});any=true;}
       else if(leaveOn(e.id,addDays(wk,d))){cells.push({t:'Congé',k:'l'});any=true;}
       else cells.push({t:'',k:''});
     }
@@ -1265,7 +1269,7 @@ function dlBlob(blob,name){
   try{var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},4000);}
   catch(err){toast('Téléchargement impossible sur cet appareil');}}
 function makeImg(agency){
-  var wk=V.wk,rows=weekRows(wk,agency),pub=!!getp(S,['weeks',wk,'pub']),title,sub,cv;
+  var wk=V.wk,rows=weekRows(wk,agency,true),pub=!!getp(S,['weeks',wk,'pub']),title,sub,cv;
   if(!rows.length){toast(agency?'Aucun intérimaire planifié cette semaine':'Rien à afficher cette semaine');return;}
   title=(agency?'Intérimaires Team One – semaine ':'Horaire – semaine ')+isoWeek(wk);
   sub=weekRange(wk)+' '+parse(addDays(wk,6)).getFullYear();
