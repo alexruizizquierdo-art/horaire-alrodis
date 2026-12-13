@@ -402,7 +402,7 @@ function setSync(s){syncState=s;scheduleRender();}
 function fbErr(er){var c=er&&er.code?String(er.code):'';V.fbMsg=(c.indexOf('PERMISSION')>=0)?'Firebase refuse l’enregistrement : les règles de la base ne sont pas publiées ou sont incorrectes.':'Firebase ne répond pas ('+(c||'erreur réseau')+').';setSync('err');}
 function capName(n){return String(n||'').replace(/^\s+|\s+$/g,'').toLowerCase().replace(/(^|[\s\-’'])([a-zà-ÿ])/g,function(m,x,y){return x+y.toUpperCase();});}
 function allEmps(){var o=S.employees||{},a=[],k,e;
-  for(k in o){if(o.hasOwnProperty(k)){e=o[k];if(e&&e.n)a.push({id:k,n:capName(e.n),o:e.o||0,a:e.a!==false,pin:e.pin||'',h:e.h||0,c:e.c||'',cn:e.cn||'',cp:e.cp||null,mu:e.mu||'',out:e.out||''});}}
+  for(k in o){if(o.hasOwnProperty(k)){e=o[k];if(e&&e.n)a.push({id:k,n:capName(e.n),o:e.o||0,a:e.a!==false,pin:e.pin||'',h:e.h||0,c:e.c||'',cn:e.cn||'',cp:e.cp||null,mu:e.mu||'',out:e.out||'',cb:e.cb||null});}}
   var rk=xloRank();
   a.sort(function(x,y){var rx=rk[noAcc(x.n)],ry=rk[noAcc(y.n)];rx=(rx===undefined)?1000+(x.o||0):rx;ry=(ry===undefined)?1000+(y.o||0):ry;return (rx-ry)||(x.n<y.n?-1:1);});return a;}
 /* ordre d'affichage = ordre des lignes de l'Excel (carte « Ordre des lignes dans l'Excel » de l'onglet Équipe) ; les lignes vides sont ignorées, les personnes absentes de la liste passent à la fin */
@@ -602,6 +602,19 @@ function shAt(wk,eid,d){
 function absDone(wk,eid,d){var tot=0,last=-1,i,x,c;
   for(i=0;i<7;i++){x=shAt(wk,eid,i);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ'){tot+=Math.round(absH(x)*60);last=i;}}
   return last===d&&tot>=absLimitMin(eid);}
+/* solde de congés payés : heures à prendre relevées à une date, moins les CP posés dans l'horaire depuis cette date (passés et futurs) */
+function cpTaken(e){
+  var cb=e.cb,t=0,ks=Object.keys(S.weeks||{}),i,d,sh,dt;
+  if(!cb||!cb.d)return 0;
+  for(i=0;i<ks.length;i++){for(d=0;d<7;d++){dt=addDays(ks[i],d);if(dt<cb.d)continue;sh=shAt(ks[i],e.id,d);if(sh&&!sh.a&&absCode(sh)==='CP')t+=Math.round(absH(sh)*60);}}
+  return t/60;}
+function cpLeft(e){return (e.cb&&e.cb.h>=0&&e.cb.d)?Math.round((e.cb.h-cpTaken(e))*100)/100:null;}
+function cpOver(){var out=[],list=allEmps(),i,v;for(i=0;i<list.length;i++){v=cpLeft(list[i]);if(v!==null&&v<0)out.push({e:list[i],v:v});}return out;}
+function cpBanner(){
+  var l=cpOver(),h,i;if(!l.length)return '';
+  h='<div class="notice warnn"><b>Congés payés dépassés</b><ul>';
+  for(i=0;i<l.length;i++)h+='<li>'+esc(l[i].e.n)+' : <b>'+fmtN(l[i].v)+' h</b> (plus de congés payés que le solde)</li>';
+  return h+'</ul></div>';}
 function absRoom(wk,eid,d){
   var L=absLimitMin(eid),i,x,c;
   for(i=0;i<7;i++){if(i===d)continue;x=getp(S,['weeks',wk,'shifts',eid,'d'+i]);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ')L-=Math.round(absH(x)*60);}
@@ -991,7 +1004,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 13/12 13h50',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 13/12 14h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1044,7 +1057,7 @@ function mgrActivite(){
   return h+'</div>';}
 function mgrHoraire(){
   if(V.hv==='m'){if(!V.hmo)V.hmo=iso(addDaysD(parse(V.wk),3)).slice(0,7);return mgrMois();}
-  var wk=V.wk,pub=getp(S,['weeks',wk,'pub']),h=contractBanner()+recupBanner(wk)+hvTog()+weekNav(wk);
+  var wk=V.wk,pub=getp(S,['weeks',wk,'pub']),h=contractBanner()+recupBanner(wk)+cpBanner()+hvTog()+weekNav(wk);
   if(!emps().length)return h+'<div class="card empty-card"><b>Aucun employé</b><p>Ajoutez d’abord l’équipe dans l’onglet Équipe.</p></div>';
   h+='<div class="actions">'+(pub?'<span class="pill p-ok">Publié</span><button class="btn sm" data-act="publish">Dépublier</button>':'<span class="pill p-draft">Brouillon</span><button class="btn sm pri" data-act="publish">Publier l’horaire</button>')+'<button class="btn sm" data-act="copy-prev">Copier la semaine précédente</button>'+(UNDO.length?'<button class="btn sm" data-act="undo">↩ Annuler la dernière modification ('+UNDO.length+')</button>':'')+'<button class="btn sm" data-act="print">Imprimer</button><button class="btn sm" data-act="csv">Export Excel (CSV)</button></div>';
   var np=avPending(wk).length;
@@ -1118,7 +1131,7 @@ function mgrEquipe(){
   if(list.length){
     h+='<div class="card"><h2>Équipe</h2><label>M’alerter avant la fin d’un contrat (jours)<input type="number" min="1" max="90" inputmode="numeric" data-chg="alday" value="'+(+getp(S,['cfg','al'])||14)+'"></label>';
     list.forEach(function(e){
-      h+='<div class="erow"><div class="en"><b>'+esc(e.n)+'</b><span class="mute">'+(e.pin?'Code défini':'Pas encore de code')+'</span></div><label>Contrat<select data-chg="ctype" data-id="'+e.id+'">'+ctOpts(e.c)+'</select></label><label>Précision (facultatif)<input type="text" data-chg="cnote" data-id="'+e.id+'" maxlength="60" placeholder="ex. CDD du 3/09/26 au 2/03/27" value="'+esc(e.cn)+'"></label>'+cpHtml(e)+'<label>Sorti de l’entreprise le (plus compté dans les ETP après cette date)<input type="date" data-chg="outd" data-id="'+e.id+'" value="'+esc(e.out||'')+'"></label><label>Payé par la mutuelle depuis le (absences exclues des ETP)<input type="date" data-chg="mut" data-id="'+e.id+'" value="'+esc(e.mu||'')+'"></label><label>Heures de contrat par semaine (facultatif)<input type="number" step="0.5" min="0" inputmode="decimal" data-chg="contract" data-id="'+e.id+'" value="'+(e.h||'')+'"></label><div class="eact"><button class="btn sm" data-act="pin-reset" data-id="'+e.id+'">Réinitialiser le code</button><button class="btn sm danger" data-act="archive" data-id="'+e.id+'">Retirer de l’équipe</button></div></div>';
+      h+='<div class="erow"><div class="en"><b>'+esc(e.n)+'</b><span class="mute">'+(e.pin?'Code défini':'Pas encore de code')+'</span></div><label>Contrat<select data-chg="ctype" data-id="'+e.id+'">'+ctOpts(e.c)+'</select></label><label>Précision (facultatif)<input type="text" data-chg="cnote" data-id="'+e.id+'" maxlength="60" placeholder="ex. CDD du 3/09/26 au 2/03/27" value="'+esc(e.cn)+'"></label>'+cpHtml(e)+'<label>Sorti de l’entreprise le (plus compté dans les ETP après cette date)<input type="date" data-chg="outd" data-id="'+e.id+'" value="'+esc(e.out||'')+'"></label><label>Payé par la mutuelle depuis le (absences exclues des ETP)<input type="date" data-chg="mut" data-id="'+e.id+'" value="'+esc(e.mu||'')+'"></label><label>Heures de contrat par semaine (facultatif)<input type="number" step="0.5" min="0" inputmode="decimal" data-chg="contract" data-id="'+e.id+'" value="'+(e.h||'')+'"></label><label>Congés payés à prendre (h), relevé à la date ci-dessous<input type="number" step="0.25" min="0" inputmode="decimal" data-chg="cpbh" data-id="'+e.id+'" value="'+((e.cb&&e.cb.h>=0)?e.cb.h:'')+'"></label><label>Solde de congés relevé le<input type="date" data-chg="cpbd" data-id="'+e.id+'" value="'+esc((e.cb&&e.cb.d)||'')+'"></label>'+(cpLeft(e)!==null?'<p class="mute" style="margin:0;'+(cpLeft(e)<0?'color:#b91c1c;font-weight:700':'')+'">Congés payés : '+fmtN(e.cb.h)+' h au '+dmy(e.cb.d)+' · posés depuis : '+fmtN(cpTaken(e))+' h · <b>restants : '+fmtN(cpLeft(e))+' h</b></p>':'')+'<div class="eact"><button class="btn sm" data-act="pin-reset" data-id="'+e.id+'">Réinitialiser le code</button><button class="btn sm danger" data-act="archive" data-id="'+e.id+'">Retirer de l’équipe</button></div></div>';
     });
     h+='</div>';
   }
@@ -1193,7 +1206,7 @@ function sheetHtml(){
   }
   h+='</div><h4>Autre horaire</h4><div class="custom"><input type="time" id="cs" value="'+(cur.a||'')+'" aria-label="Début"><span class="mute">à</span><input type="time" id="ce" value="'+(cur.b||'')+'" aria-label="Fin"><button class="btn pri sm" data-act="custom">OK</button></div>';
   h+='<h4>Certificat médical partiel</h4>'+(cur.a?'<p class="mute" style="margin:0 0 8px">Rendez-vous médical pendant la journée : les heures du certificat s’ajoutent à l’horaire presté et comptent dans le total payé.</p><div class="custom"><input type="number" id="cmh" step="0.25" min="0" max="24" inputmode="decimal" value="'+(cmH(cur)||'')+'" placeholder="2" aria-label="Heures de certificat"><span class="mute">h de CM</span><button class="btn pri sm" data-act="cm-set">Enregistrer</button>'+(cmH(cur)?'<button class="btn sm danger" data-act="cm-clear">Retirer</button>':'')+'</div>':'<p class="mute" style="margin:0">Choisissez d’abord l’horaire presté ci-dessus, puis ajoutez ici les heures du certificat.</p>');
-  h+='<h4>Absence</h4><label style="margin-top:0">Heures comptées<input type="number" id="ah" step="0.25" min="0" max="24" inputmode="decimal" value="'+(ca?absH(cur):Math.min(8,absRoom(wk,e.id,d)))+'"></label><p class="mute" style="margin:4px 0 0">Plafond de la semaine : '+fmtN(absLimitMin(e.id)/60)+' h d’absence (le dernier jour est raccourci automatiquement).</p><div class="typeb" style="margin-top:10px">';
+  h+='<h4>Absence</h4><label style="margin-top:0">Heures comptées<input type="number" id="ah" step="0.25" min="0" max="24" inputmode="decimal" value="'+(ca?absH(cur):Math.min(8,absRoom(wk,e.id,d)))+'"></label>'+(function(){var q=empById(e.id),l2=q?cpLeft(q):null;return (l2!==null)?'<p class="mute" style="margin:4px 0 0">Congés payés restants : <b>'+fmtN(l2)+' h</b></p>':'';})()+'<p class="mute" style="margin:4px 0 0">Plafond de la semaine : '+fmtN(absLimitMin(e.id)/60)+' h d’absence (le dernier jour est raccourci automatiquement).</p><div class="typeb" style="margin-top:10px">';
   for(k=0;k<ABSK.length;k++){h+='<button class="btn'+(ca===ABSK[k]?' on':'')+'" data-act="type" data-v="'+ABSK[k]+'">'+ABS[ABSK[k]].l+' ('+ABSK[k]+')</button>';}
   return h+'</div><button class="btn danger" data-act="clear" style="width:100%;margin-top:18px">Vider la case</button></div>';}
 
@@ -1822,8 +1835,21 @@ function xlHtml(){
   return h+'</div>';}
 
 /* ---------- rendu ---------- */
+/* soldes de congés payés relevés par Securex au 30/11/2026 (suivi des heures et des jours), saisis une seule fois ; modifiables ensuite dans Équipe */
+var CP_SEED={OLIVIER:24,AUDREY:150.93,MORGANE:0,AURIANE:0,SANDRINA:0,NICOLAS:0},CP_SEEDING=false;
+function seedCp(){
+  var list,i,k,e,n=0,nm;
+  if(CP_SEEDING||V.screen!=='mgr'||(syncState!=='ok'&&syncState!=='test')||getp(S,['cfg','cpseed1']))return;
+  CP_SEEDING=true;
+  try{list=allEmps();
+    for(i=0;i<list.length;i++){e=list[i];nm=noAcc(e.n);
+      for(k in CP_SEED){if(CP_SEED.hasOwnProperty(k)&&nm===k){n++;if(!e.cb)put('employees/'+e.id+'/cb',{h:CP_SEED[k],d:'2026-12-01'});}}}
+    if(n)put('cfg/cpseed1',1);
+  }catch(e7){}
+  CP_SEEDING=false;}
 function render(){
   var y=window.pageYOffset||0,html='';
+  seedCp();
   if(V.screen==='home')html=homeHtml();
   else if(V.screen==='login')html=loginHtml();
   else if(V.screen==='guide')html=guideHome();
@@ -1999,7 +2025,7 @@ function act(a,el){
     case 'av-ok':{var ee=empById(el.getAttribute('data-e')),dn=+el.getAttribute('data-d'),r1=ee&&avOk(V.wk,ee,dn);if(r1){put('weeks/'+V.wk+'/shifts/'+ee.id+'/d'+dn,{a:r1.a,b:r1.b});}break;}
     case 'av-all':{var pl=avPending(V.wk),q,ee2,r2,n2=0;for(q=0;q<pl.length;q++){ee2=empById(pl[q][0]);r2=avOk(V.wk,ee2,pl[q][1]);if(r2){put('weeks/'+V.wk+'/shifts/'+ee2.id+'/d'+pl[q][1],{a:r2.a,b:r2.b});n2++;}}toast(n2+' horaire(s) validé(s)');break;}
     case 'preset':{var p=v.split('|');setShift({a:p[0],b:p[1]});break;}
-    case 'type':setShift({t:v,h:readHours()});break;
+    case 'type':{var shid=V.sheet&&V.sheet.e,qe,lf;setShift({t:v,h:readHours()});if(v==='CP'&&shid){qe=empById(shid);lf=qe?cpLeft(qe):null;if(lf!==null)toast(lf<0?'Congés payés dépassés : '+fmtN(lf)+' h':'CP restants : '+fmtN(lf)+' h');}break;}
     case 'clear':setShift(null);break;
     case 'cm-set':{var cmS=V.sheet,cmC=cmS&&getp(S,['weeks',V.wk,'shifts',cmS.e,'d'+cmS.d]),cmV=parseFloat(String((byId('cmh')||{}).value||'').replace(',','.'));if(!cmC||!cmC.a)break;if(!(cmV>0)||cmV>24){toast('Indiquez le nombre d’heures du certificat');break;}setShift({a:cmC.a,b:cmC.b,cm:Math.round(cmV*4)/4});break;}
     case 'cm-clear':{var cmS2=V.sheet,cmC2=cmS2&&getp(S,['weeks',V.wk,'shifts',cmS2.e,'d'+cmS2.d]);if(!cmC2||!cmC2.a)break;setShift({a:cmC2.a,b:cmC2.b,cm:0});break;}
@@ -2102,6 +2128,11 @@ APP.addEventListener('change',function(ev){
     put('employees/'+t.getAttribute('data-id')+'/out',t.value||null);
   }else if(c==='mut'){
     put('employees/'+t.getAttribute('data-id')+'/mu',t.value||null);
+  }else if(c==='cpbh'||c==='cpbd'){
+    var cid=t.getAttribute('data-id'),ce=S.employees&&S.employees[cid],cb0=(ce&&ce.cb)||{},nh=cb0.h,nd=cb0.d,nv;
+    if(c==='cpbh'){nv=parseFloat(String(t.value).replace(',','.'));nh=(nv>=0)?nv:null;}else{nd=t.value||null;}
+    put('employees/'+cid+'/cb',(nh>=0&&nd)?{h:nh,d:nd}:((nh>=0||nd)?{h:(nh>=0?nh:null),d:nd||null}:null));
+    render();
   }else if(c==='alday'){
     v=parseInt(t.value,10);put('cfg/al',(v>=1&&v<=90)?v:null);
   }else if(c==='cnote'){
