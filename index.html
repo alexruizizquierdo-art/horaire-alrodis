@@ -597,7 +597,7 @@ function shAt(wk,eid,d){
   m=absCapped(wk,eid)[d];
   if(m===null||m===Math.round(absH(sh)*60))return sh;
   cp={};for(k in sh){if(sh.hasOwnProperty(k))cp[k]=sh[k];}
-  cp.h=m/60;return cp;}
+  cp.h=m/60;cp.cap=1;return cp;}
 function absRoom(wk,eid,d){
   var L=absLimitMin(eid),i,x,c;
   for(i=0;i<7;i++){if(i===d)continue;x=getp(S,['weeks',wk,'shifts',eid,'d'+i]);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ')L-=Math.round(absH(x)*60);}
@@ -639,7 +639,7 @@ function cellInfo(wk,e,d){
   var sh=shAt(wk,e.id,d),lv=leaveOn(e.id,addDays(wk,d)),av=getp(S,['weeks',wk,'avail',e.id,'d'+d]),t=absCode(sh);
   var r={cls:'empty',txt:'',warn:'',av:(av&&av.s)||'',rg:(av&&av.s==='h'&&(av.a||av.b))?fmtRange({a:av.a||'00:00',b:av.b||'23:59'}):'',nt:!!(av&&av.n)};
   if(sh&&sh.a){r.cls='shift';r.txt=fmtRange(sh)+(cmH(sh)?' + CM '+fmtN(cmH(sh))+' h':'');r.warn=conflict(e.id,wk,d,sh);}
-  else if(t){r.cls=ABS[t].c;r.txt=t+(absH(sh)!==8?' '+fmtN(absH(sh))+' h':'');}
+  else if(t){r.cls=ABS[t].c;r.txt=t+((absH(sh)!==8&&!sh.cap)?' '+fmtN(absH(sh))+' h':'');}
   else if(lv){r.cls='leave';r.txt='Congé';}
   return r;}
 
@@ -987,7 +987,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 12/12 23h05',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 13/12 13h35',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1205,7 +1205,7 @@ function weekRows(wk,onlyAgency){
     for(d=0;d<7;d++){
       sh=shAt(wk,e.id,d);t=absCode(sh);
       if(sh&&sh.a){cells.push({t:xlShift(sh)+(cmH(sh)?' + CM'+fmtN(cmH(sh))+'H':''),k:'s',cm:cmH(sh)?1:0});any=true;hasShift=true;}
-      else if(t){cells.push({t:(t==='M'?'CM':t)+(absH(sh)!==8?fmtN(absH(sh))+'H':''),k:t});any=true;}
+      else if(t){cells.push({t:(t==='M'?'CM':t)+((absH(sh)!==8&&!sh.cap)?fmtN(absH(sh))+'H':''),k:t});any=true;}
       else if(leaveOn(e.id,addDays(wk,d))){cells.push({t:'Congé',k:'l'});any=true;}
       else cells.push({t:'',k:''});
     }
