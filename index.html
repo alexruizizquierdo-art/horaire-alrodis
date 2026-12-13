@@ -731,7 +731,8 @@ function gridHtml(wk,mode,meId){
   h+='<th class="tot">Total</th></tr></thead><tbody>';
   list.forEach(function(e){
     var tm=weekMin(wk,e.id),cmm=weekCm(wk,e.id),c,dd,eh=cpWeekH(e,wk)||e.h,over=eh&&(tm+cmm)>eh*60;
-    h+='<tr'+(meId===e.id?' class="me"':'')+'><th class="nm">'+esc(e.n)+'</th>';
+    var cpl=(mode==='edit')?cpLeft(e):null;
+    h+='<tr'+(meId===e.id?' class="me"':'')+'><th class="nm">'+esc(e.n)+(cpl!==null?'<br><small class="cmt" style="font-weight:600;'+(cpl<0?'color:#b91c1c':'color:#6246c7')+'">CP : '+fmtN(cpl)+' h</small>':'')+'</th>';
     for(dd=0;dd<7;dd++){
       c=cellInfo(wk,e,dd);if(c.cls==='shift')pres[dd]++;
       if(mode==='edit'){
@@ -1004,7 +1005,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 13/12 14h40',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 13/12 14h55',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
