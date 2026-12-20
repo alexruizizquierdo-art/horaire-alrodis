@@ -611,7 +611,7 @@ function rawSh(wk,eid,d){
   var sh=getp(S,['weeks',wk,'shifts',eid,'d'+d]),e,l,dt,h;
   if(sh||d>4)return sh;
   dt=addDays(wk,d);l=leaveOn(eid,dt);e=empById(eid);
-  if(!l||!e||l.k==='Autre'||!inContract(e,dt))return sh;
+  if(!l||!e||l.k==='Autre'||holName(dt)||!inContract(e,dt))return sh;
   h=(e.h>0&&e.h<38)?e.h/5:8;
   return {t:(l.k==='Récupération férié'?'RF':'CP'),h:h,imp:1};}
 function absCapped(wk,eid){
@@ -635,11 +635,18 @@ function absDone(wk,eid,d){var tot=0,last=-1,i,x,c;
   for(i=0;i<7;i++){x=shAt(wk,eid,i);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ'){tot+=Math.round(absH(x)*60);last=i;}}
   return last===d&&tot>=absLimitMin(eid);}
 /* solde de congés payés : heures à prendre relevées à une date, moins les CP posés dans l'horaire depuis cette date (passés et futurs) */
-function cpTaken(e){
-  var cb=e.cb,t=0,ks=Object.keys(S.weeks||{}),i,d,sh,dt;
-  if(!cb||!cb.d)return 0;
-  for(i=0;i<ks.length;i++){for(d=0;d<7;d++){dt=addDays(ks[i],d);if(dt<cb.d)continue;sh=shAt(ks[i],e.id,d);if(sh&&!sh.a&&absCode(sh)==='CP')t+=Math.round(absH(sh)*60);}}
-  return t/60;}
+function cpDetail(e){
+  var cb=e.cb,out=[],ks=Object.keys(S.weeks||{}).sort(),i,d,sh,dt,t,cur=iso(mondayOf(new Date()));
+  if(!cb||!cb.d)return out;
+  for(i=0;i<ks.length;i++){t=0;
+    for(d=0;d<7;d++){dt=addDays(ks[i],d);if(dt<cb.d)continue;sh=shAt(ks[i],e.id,d);
+      if(!(sh&&!sh.a&&absCode(sh)==='CP'))continue;
+      /* jour de congé accepté pas encore encodé : compté seulement dans une semaine à venir non publiée (la publication l'encode pour de bon) */
+      if(sh.imp&&(getp(S,['weeks',ks[i],'pub'])||ks[i]<cur))continue;
+      t+=Math.round(absH(sh)*60);}
+    if(t)out.push({wk:ks[i],h:t/60});}
+  return out;}
+function cpTaken(e){var t=0,l=cpDetail(e),i;for(i=0;i<l.length;i++)t+=Math.round(l[i].h*60);return t/60;}
 function cpLeft(e){return (e.cb&&e.cb.h>=0&&e.cb.d)?Math.round((e.cb.h-cpTaken(e))*100)/100:null;}
 function cpOver(){var out=[],list=allEmps(),i,v;for(i=0;i<list.length;i++){v=cpLeft(list[i]);if(v!==null&&v<0)out.push({e:list[i],v:v});}return out;}
 function cpBanner(){
@@ -1037,7 +1044,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 15h30',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 16h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1165,7 +1172,7 @@ function mgrEquipe(){
   if(list.length){
     h+='<div class="card"><h2>Équipe</h2><label>M’alerter avant la fin d’un contrat (jours)<input type="number" min="1" max="90" inputmode="numeric" data-chg="alday" value="'+(+getp(S,['cfg','al'])||14)+'"></label>';
     list.forEach(function(e){
-      h+='<div class="erow"><div class="en"><b>'+esc(e.n)+'</b><span class="mute">'+(e.pin?'Code défini':'Pas encore de code')+'</span></div><label>Contrat<select data-chg="ctype" data-id="'+e.id+'">'+ctOpts(e.c)+'</select></label><label>Précision (facultatif)<input type="text" data-chg="cnote" data-id="'+e.id+'" maxlength="60" placeholder="ex. CDD du 3/09/26 au 2/03/27" value="'+esc(e.cn)+'"></label>'+cpHtml(e)+'<label>Sorti de l’entreprise le (plus compté dans les ETP après cette date)<input type="date" data-chg="outd" data-id="'+e.id+'" value="'+esc(e.out||'')+'"></label><label>Payé par la mutuelle depuis le (absences exclues des ETP)<input type="date" data-chg="mut" data-id="'+e.id+'" value="'+esc(e.mu||'')+'"></label><label>Heures de contrat par semaine (facultatif)<input type="number" step="0.5" min="0" inputmode="decimal" data-chg="contract" data-id="'+e.id+'" value="'+(e.h||'')+'"></label><label>Congés payés à prendre (h), relevé à la date ci-dessous<input type="number" step="0.25" min="0" inputmode="decimal" data-chg="cpbh" data-id="'+e.id+'" value="'+((e.cb&&e.cb.h>=0)?e.cb.h:'')+'"></label><label>Solde de congés relevé le<input type="date" data-chg="cpbd" data-id="'+e.id+'" value="'+esc((e.cb&&e.cb.d)||'')+'"></label>'+(cpLeft(e)!==null?'<p class="mute" style="margin:0;'+(cpLeft(e)<0?'color:#b91c1c;font-weight:700':'')+'">Congés payés : '+fmtN(e.cb.h)+' h au '+dmy(e.cb.d)+' · posés depuis : '+fmtN(cpTaken(e))+' h · <b>restants : '+fmtN(cpLeft(e))+' h</b></p>':'')+'<div class="eact"><button class="btn sm" data-act="pin-reset" data-id="'+e.id+'">Réinitialiser le code</button><button class="btn sm danger" data-act="archive" data-id="'+e.id+'">Retirer de l’équipe</button></div></div>';
+      h+='<div class="erow"><div class="en"><b>'+esc(e.n)+'</b><span class="mute">'+(e.pin?'Code défini':'Pas encore de code')+'</span></div><label>Contrat<select data-chg="ctype" data-id="'+e.id+'">'+ctOpts(e.c)+'</select></label><label>Précision (facultatif)<input type="text" data-chg="cnote" data-id="'+e.id+'" maxlength="60" placeholder="ex. CDD du 3/09/26 au 2/03/27" value="'+esc(e.cn)+'"></label>'+cpHtml(e)+'<label>Sorti de l’entreprise le (plus compté dans les ETP après cette date)<input type="date" data-chg="outd" data-id="'+e.id+'" value="'+esc(e.out||'')+'"></label><label>Payé par la mutuelle depuis le (absences exclues des ETP)<input type="date" data-chg="mut" data-id="'+e.id+'" value="'+esc(e.mu||'')+'"></label><label>Heures de contrat par semaine (facultatif)<input type="number" step="0.5" min="0" inputmode="decimal" data-chg="contract" data-id="'+e.id+'" value="'+(e.h||'')+'"></label><label>Congés payés à prendre (h), relevé à la date ci-dessous<input type="number" step="0.25" min="0" inputmode="decimal" data-chg="cpbh" data-id="'+e.id+'" value="'+((e.cb&&e.cb.h>=0)?e.cb.h:'')+'"></label><label>Solde de congés relevé le<input type="date" data-chg="cpbd" data-id="'+e.id+'" value="'+esc((e.cb&&e.cb.d)||'')+'"></label>'+(cpLeft(e)!==null?'<p class="mute" style="margin:0;'+(cpLeft(e)<0?'color:#b91c1c;font-weight:700':'')+'">Congés payés : '+fmtN(e.cb.h)+' h au '+dmy(e.cb.d)+' · posés depuis : '+fmtN(cpTaken(e))+' h'+(function(){var l=cpDetail(e),o=[],i;for(i=0;i<l.length;i++)o.push('sem. '+isoWeek(l[i].wk)+' : '+fmtN(l[i].h)+' h');return o.length?' ('+o.join(' · ')+')':'';})()+' · <b>restants : '+fmtN(cpLeft(e))+' h</b></p>':'')+'<div class="eact"><button class="btn sm" data-act="pin-reset" data-id="'+e.id+'">Réinitialiser le code</button><button class="btn sm danger" data-act="archive" data-id="'+e.id+'">Retirer de l’équipe</button></div></div>';
     });
     h+='</div>';
   }
@@ -2210,7 +2217,9 @@ function act(a,el){
     case 'cm-set':{var cmS=V.sheet,cmC=cmS&&getp(S,['weeks',V.wk,'shifts',cmS.e,'d'+cmS.d]),cmV=parseFloat(String((byId('cmh')||{}).value||'').replace(',','.'));if(!cmC||!cmC.a)break;if(!(cmV>0)||cmV>24){toast('Indiquez le nombre d’heures du certificat');break;}setShift({a:cmC.a,b:cmC.b,cm:Math.round(cmV*4)/4});break;}
     case 'cm-clear':{var cmS2=V.sheet,cmC2=cmS2&&getp(S,['weeks',V.wk,'shifts',cmS2.e,'d'+cmS2.d]);if(!cmC2||!cmC2.a)break;setShift({a:cmC2.a,b:cmC2.b,cm:0});break;}
     case 'custom':{var s=byId('cs').value,en=byId('ce').value;if(!s||!en||s===en){toast('Indiquez une heure de début et de fin');break;}setShift({a:s,b:en});break;}
-    case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']),rl,rt='',ri;put('weeks/'+V.wk+'/pub',pub?null:Date.now());rl=pub?[]:recupWeek(V.wk);for(ri=0;ri<rl.length;ri++)rt+=(ri?', ':'')+rl[ri].e.n+' '+recupSgn(recupNet(rl[ri]))+' h';toast(pub?'Horaire dépublié':(rl.length?'Horaire publié · heures à récupérer : '+rt:'Horaire publié'));break;}
+    case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']),rl,rt='',ri,md,mx;
+      if(!pub){allEmps().forEach(function(qe){for(md=0;md<5;md++){mx=rawSh(V.wk,qe.id,md);if(mx&&mx.imp)put('weeks/'+V.wk+'/shifts/'+qe.id+'/d'+md,{t:mx.t,h:mx.h});}});}
+      put('weeks/'+V.wk+'/pub',pub?null:Date.now());rl=pub?[]:recupWeek(V.wk);for(ri=0;ri<rl.length;ri++)rt+=(ri?', ':'')+rl[ri].e.n+' '+recupSgn(recupNet(rl[ri]))+' h';toast(pub?'Horaire dépublié':(rl.length?'Horaire publié · heures à récupérer : '+rt:'Horaire publié'));break;}
     case 'copy-prev':copyPrev();break;
     case 'undo':{var uu=UNDO.pop(),uw;if(!uu){toast('Rien à annuler');break;}uw=/^weeks\/([^\/]+)\//.exec(uu.p);if(uw)V.wk=uw[1];UNDOING=true;try{put(uu.p,uu.o);if(uu.o&&/\/shifts\/[^\/]+\/d\d$/.test(uu.p)&&getp(S,uu.p.replace('/shifts/','/skip/').split('/')))put(uu.p.replace('/shifts/','/skip/'),null);}finally{UNDOING=false;}toast('Modification annulée'+undoNote(uu.p));break;}
     case 'print':render();window.print();break;
