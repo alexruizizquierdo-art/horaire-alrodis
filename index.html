@@ -1037,7 +1037,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 14h30',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 15h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1628,6 +1628,28 @@ function xlRecup(X,wk){
    - férié presté : heures prestées dans la colonne du férié, RECUP laissée vide
    - jour de récupération (RF) : sa date est inscrite en RECUP du plus ancien férié presté non encore récupéré */
 function hTxt(h){var m=Math.round(h*60),mm=m%60;return Math.floor(m/60)+'H'+(mm?pad(mm):'');}
+/* jours RF (récupération férié) déjà présents dans les feuilles mensuelles du fichier : [{nm,date}] */
+function xlReadRf(X,year){
+  var out=[],chain=Promise.resolve(),m;
+  function one(m){
+    var sh=xlFindSheet(X,xlSheetName(year+'-'+pad(m)));
+    if(!sh)return Promise.resolve();
+    return xlText(X.zip,sh.path).then(function(xml){
+      var re=/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g,mm,dateCol={},nameRow={},cells=[],ty,raw,vm,tx,col,row,tm;
+      if(!xlDetect(xml,X.ss))return;
+      while((mm=re.exec(xml))){
+        col=colNum(mm[1]);row=+mm[2];ty=(/ t="(\w+)"/.exec(mm[3])||[])[1];vm=/<v>([\s\S]*?)<\/v>/.exec(mm[4]||'');raw=vm?vm[1]:'';
+        if(row===1&&col>=XO&&(!ty||ty==='n')&&raw!==''){tx=parseFloat(raw);if(tx>40000&&tx<80000)dateCol[col]=tx;continue;}
+        if(row<2)continue;
+        if(ty==='s')tx=X.ss[+raw]||'';
+        else if(ty==='inlineStr'){tm=/<t[^>]*>([\s\S]*?)<\/t>/.exec(mm[4]||'');tx=tm?xmlUnesc(tm[1]):'';}
+        else continue;
+        if(col===XO-1&&tx)nameRow[row]=noAcc(tx);
+        else if(col>=XO&&/^RF\d/.test(xlNorm(tx)))cells.push({col:col,row:row});}
+      cells.forEach(function(c){if(dateCol[c.col]&&nameRow[c.row])out.push({nm:nameRow[c.row],date:ferieDateOf(dateCol[c.col])});});
+    });}
+  for(m=1;m<=12;m++){(function(mo){chain=chain.then(function(){return one(mo);});})(m);}
+  return chain.then(function(){return out;});}
 function xlFeries(X,wk){
   var sh=xlFindSheet(X,'FERIES'),days=[],d,dt,hn,rep;
   X.rep.feries=rep=[];
@@ -1637,9 +1659,8 @@ function xlFeries(X,wk){
     if(hn)days.push({d:d,date:dt,name:hn,wk:w0});
     else if(allEmps().some(function(e){var x=shAt(w0,e.id,d);return x&&!x.a&&absCode(x)==='RF';}))days.push({d:d,date:dt,name:'',rfOnly:true,wk:w0});}});
   days.sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0);});
-  if(!days.length)return Promise.resolve();
-  if(!sh){rep.push({k:'w',t:'l’onglet « FERIES » est introuvable dans le fichier, rien n’a été écrit.'});return Promise.resolve();}
-  return xlText(X.zip,sh.path).then(function(xml){
+  if(!sh){if(!days.length)return Promise.resolve();rep.push({k:'w',t:'l’onglet « FERIES » est introuvable dans le fichier, rien n’a été écrit.'});return Promise.resolve();}
+  return xlReadRf(X,wk.slice(0,4)).then(function(exRf){return xlText(X.zip,sh.path).then(function(xml){
     var cols=[],rows={},c,r,g,dstyle,changed=0;
     for(c=2;c<=60;c++){g=xlGet(xml,colName(c)+'3',X.ss);if(g&&g.raw!==''&&(!g.type||g.type==='n')){r=parseFloat(g.raw);if(r>40000&&r<80000)cols.push({c:c,serial:r});}}
     for(r=4;r<=60;r++){g=xlGet(xml,'A'+r,X.ss);if(g&&g.text)rows[r]=noAcc(g.text);}
@@ -1691,20 +1712,21 @@ function xlFeries(X,wk){
         mark(e.id,null,z.wk);
       });
     });
-    /* 2) jours de récupération (RF) */
-    days.forEach(function(z){
-      var ser=xlSerial(z.date);
-      allEmps().forEach(function(e){
-        var row=find(e.n),x,i,done=false,k;
-        if(!row||isGerant(e))return;
-        x=shAt(z.wk,e.id,z.d);if(!(x&&!x.a&&absCode(x)==='RF'))return;
+    /* 2) jours de récupération (RF) : ceux de l'appli + ceux déjà écrits dans les feuilles mensuelles du fichier */
+    allEmps().forEach(function(e){
+      var row=find(e.n),dts={},list=[],nk=noAcc(e.n);
+      if(!row||isGerant(e))return;
+      days.forEach(function(z){var x=shAt(z.wk,e.id,z.d);if(x&&!x.a&&absCode(x)==='RF')dts[z.date]=1;});
+      exRf.forEach(function(q){if(q.nm===nk||(q.nm.length>=3&&(nk.indexOf(q.nm)===0||q.nm.indexOf(nk)===0)))dts[q.date]=1;});
+      Object.keys(dts).sort().forEach(function(dt0){
+        var ser=xlSerial(dt0),i,k,done=false;
         for(i=0;i<cols.length;i++){if(parseFloat(val(colName(cols[i].c+1)+row).raw)===ser)done=true;}
         if(done)return;
         for(i=0;i<cols.length;i++){k=cols[i];
           if(/\d/.test(val(colName(k.c)+row).text)&&!val(colName(k.c+1)+row).raw){
-            if(put2(colName(k.c+1)+row,{n:ser},true))rep.push({k:'o',t:e.n+' : récupération du '+fmtDate(z.date)+' inscrite pour le férié du '+fmtDate(addDays('1970-01-01',k.serial-25569))+' (RECUP).'});
+            if(put2(colName(k.c+1)+row,{n:ser},true))rep.push({k:'o',t:e.n+' : récupération du '+fmtDate(dt0)+' inscrite pour le férié du '+fmtDate(ferieDateOf(k.serial))+' (RECUP).'});
             return;}}
-        rep.push({k:'w',t:e.n+' : récupération (RF) le '+fmtDate(z.date)+' mais aucun férié à récupérer trouvé dans l’onglet FERIES.'});
+        rep.push({k:'w',t:e.n+' : récupération (RF) le '+fmtDate(dt0)+' mais aucun férié à récupérer trouvé dans l’onglet FERIES.'});
       });
     });
     /* fériés prestés pas encore récupérés, d'après le fichier : sert au rappel dans l'appli */
@@ -1716,7 +1738,7 @@ function xlFeries(X,wk){
       try{put('feries/'+e.id,{w:wk,it:it.length?it:null,t:Date.now()});}catch(e6){}
     });
     if(changed)X.zip.file(sh.path,xml);
-  });}
+  });});}
 function xlProcess(zip,wk){
   XO=7;
   var X={zip:zip,rep:{sheets:[],warn:[],miss:{}}},months=[],i,ym,chain;
