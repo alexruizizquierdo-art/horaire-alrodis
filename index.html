@@ -585,17 +585,25 @@ function absH(sh){var h=sh?parseFloat(sh.h):NaN;return (h>=0)?h:8;}
 /* plafond hebdomadaire des heures d'absence (maladie, congés…, hors ANJ) : heures de contrat (38 h par défaut).
    Les jours sont comptés du lundi au dimanche ; le dernier jour est raccourci pour tomber pile sur le plafond (ex. lundi-jeudi 8 h + vendredi 6 h). */
 function absLimitMin(eid){var e=empById(eid);return Math.round(((e&&e.h>0)?e.h:ftwH())*60);}
+/* jour de congé accepté (lun–ven) sans rien d'encodé : compté d'office en absence payée (CP, ou RF si « Récupération férié ») */
+function rawSh(wk,eid,d){
+  var sh=getp(S,['weeks',wk,'shifts',eid,'d'+d]),e,l,dt,h;
+  if(sh||d>4)return sh;
+  dt=addDays(wk,d);l=leaveOn(eid,dt);e=empById(eid);
+  if(!l||!e||l.k==='Autre'||!inContract(e,dt))return sh;
+  h=(e.h>0&&e.h<38)?e.h/5:8;
+  return {t:(l.k==='Récupération férié'?'RF':'CP'),h:h,imp:1};}
 function absCapped(wk,eid){
   var L=absLimitMin(eid),out=[],i,x,c,m;
   for(i=0;i<7;i++){
-    x=getp(S,['weeks',wk,'shifts',eid,'d'+i]);c=(x&&!x.a)?absCode(x):'';
+    x=rawSh(wk,eid,i);c=(x&&!x.a)?absCode(x):'';
     if(!c){out.push(null);continue;}
     m=Math.round(absH(x)*60);
     if(c!=='ANJ'){m=Math.min(m,Math.max(0,L));L-=m;}
     out.push(m);}
   return out;}
 function shAt(wk,eid,d){
-  var sh=getp(S,['weeks',wk,'shifts',eid,'d'+d]),cp,k,m;
+  var sh=rawSh(wk,eid,d),cp,k,m;
   if(!sh||sh.a||!absCode(sh))return sh;
   m=absCapped(wk,eid)[d];
   if(m===null||m===Math.round(absH(sh)*60))return sh;
@@ -620,7 +628,7 @@ function cpBanner(){
   return h+'</ul></div>';}
 function absRoom(wk,eid,d){
   var L=absLimitMin(eid),i,x,c;
-  for(i=0;i<7;i++){if(i===d)continue;x=getp(S,['weeks',wk,'shifts',eid,'d'+i]);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ')L-=Math.round(absH(x)*60);}
+  for(i=0;i<7;i++){if(i===d)continue;x=rawSh(wk,eid,i);c=(x&&!x.a)?absCode(x):'';if(c&&c!=='ANJ')L-=Math.round(absH(x)*60);}
   return Math.max(0,L)/60;}
 function fmtN(n){return String(Math.round(n*100)/100).replace('.',',');}
 function isAgency(c){return c==='interim'||c==='flexiag';}
@@ -1008,7 +1016,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 12h10',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 12h50',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
