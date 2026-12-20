@@ -1016,7 +1016,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 12h50',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 13h20',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1602,6 +1602,67 @@ function xlRecup(X,wk){
       try{put('recup/'+e.id,{b0:Math.round(t3*100)/100,w:n,m:wk,t:Date.now()});}catch(e9){}});
     if(changed)X.zip.file(sh.path,xml);
   });}
+/* onglet FERIES : par férié (colonne date en ligne 3 + colonne RECUP à droite), une ligne par personne.
+   - férié payé (code F) : heures dans la colonne du férié + date du férié en RECUP (pris le jour même)
+   - férié presté : heures prestées dans la colonne du férié, RECUP laissée vide
+   - jour de récupération (RF) : sa date est inscrite en RECUP du plus ancien férié presté non encore récupéré */
+function hTxt(h){var m=Math.round(h*60),mm=m%60;return Math.floor(m/60)+'H'+(mm?pad(mm):'');}
+function xlFeries(X,wk){
+  var sh=xlFindSheet(X,'FERIES'),days=[],d,dt,hn,rep;
+  X.rep.feries=rep=[];
+  for(d=0;d<7;d++){dt=addDays(wk,d);hn=holName(dt);if(hn)days.push({d:d,date:dt,name:hn});}
+  for(d=0;d<7;d++){dt=addDays(wk,d);if(allEmps().some(function(e){var x=shAt(wk,e.id,d);return x&&!x.a&&absCode(x)==='RF';})&&!days.some(function(z){return z.d===d;}))days.push({d:d,date:dt,name:'',rfOnly:true});}
+  if(!days.length)return Promise.resolve();
+  if(!sh){rep.push({k:'w',t:'l’onglet « FERIES » est introuvable dans le fichier, rien n’a été écrit.'});return Promise.resolve();}
+  return xlText(X.zip,sh.path).then(function(xml){
+    var cols=[],rows={},c,r,g,dstyle,changed=0;
+    for(c=2;c<=60;c++){g=xlGet(xml,colName(c)+'3',X.ss);if(g&&g.raw!==''&&(!g.type||g.type==='n')){r=parseFloat(g.raw);if(r>40000&&r<80000)cols.push({c:c,serial:r});}}
+    for(r=4;r<=60;r++){g=xlGet(xml,'A'+r,X.ss);if(g&&g.text)rows[r]=noAcc(g.text);}
+    cols.forEach(function(k){for(r in rows){if(rows.hasOwnProperty(r)&&!dstyle){g=xlGet(xml,colName(k.c+1)+r,X.ss);if(g&&g.raw!==''&&g.style&&(!g.type||g.type==='n'))dstyle=g.style;}}});
+    function find(name){var k,nm=noAcc(name);for(k in rows){if(rows.hasOwnProperty(k)&&rows[k].length>=3&&(nm===rows[k]||nm.indexOf(rows[k])===0||rows[k].indexOf(nm)===0))return +k;}return 0;}
+    function colOf(serial){var i;for(i=0;i<cols.length;i++){if(cols[i].serial===serial)return cols[i].c;}return 0;}
+    function put2(ref,spec,isDate){var res=xlSet(xml,ref,spec),m2;if(res.missing||res.skipped)return false;xml=res.xml;
+      if(isDate&&dstyle){m2=cellRe(ref).exec(xml);if(m2){xml=xml.replace(m2[0],function(){var t=m2[0];return / s="\d+"/.test(t.split('>')[0])?t.replace(/ s="\d+"/,' s="'+dstyle+'"'):t.replace('<c r="'+ref+'"','<c r="'+ref+'" s="'+dstyle+'"');});}}
+      changed++;return true;}
+    function val(ref){var g2=xlGet(xml,ref,X.ss);return g2?g2:{raw:'',text:''};}
+    /* 1) fériés de la semaine */
+    days.forEach(function(z){
+      var col,ser;
+      if(z.rfOnly)return;
+      ser=xlSerial(z.date);col=colOf(ser);
+      if(!col){rep.push({k:'w',t:z.name+' ('+fmtDate(z.date)+') : pas de colonne à cette date dans l’onglet FERIES, rien d’inscrit.'});return;}
+      allEmps().forEach(function(e){
+        var row=find(e.n),x,h,txt,cur,kind;
+        if(!row)return;
+        x=shAt(wk,e.id,z.d);if(!x)return;
+        if(x.a){h=shiftMin(x)/60;kind='presté';}
+        else if(absCode(x)==='F'){h=absH(x);kind='payé';}
+        else return;
+        if(!(h>0))return;
+        txt=hTxt(h);cur=val(colName(col)+row);
+        if(cur.text&&xlNorm(cur.text)!==xlNorm(txt)){rep.push({k:'w',t:e.n+' : '+z.name+' contient déjà « '+cur.text+' » (l’appli calcule '+txt+'), non modifié.'});}
+        else if(!cur.text){if(put2(colName(col)+row,{t:txt}))rep.push({k:'o',t:e.n+' : '+z.name+' '+txt+' ('+kind+(kind==='payé'?', pris le jour même':', à récupérer')+').'});}
+        if(kind==='payé'&&!val(colName(col+1)+row).raw){put2(colName(col+1)+row,{n:ser},true);}
+      });
+    });
+    /* 2) jours de récupération (RF) */
+    days.forEach(function(z){
+      var ser=xlSerial(z.date);
+      allEmps().forEach(function(e){
+        var row=find(e.n),x,i,done=false,k;
+        if(!row)return;
+        x=shAt(wk,e.id,z.d);if(!(x&&!x.a&&absCode(x)==='RF'))return;
+        for(i=0;i<cols.length;i++){if(parseFloat(val(colName(cols[i].c+1)+row).raw)===ser)done=true;}
+        if(done)return;
+        for(i=0;i<cols.length;i++){k=cols[i];
+          if(/\d/.test(val(colName(k.c)+row).text)&&!val(colName(k.c+1)+row).raw){
+            if(put2(colName(k.c+1)+row,{n:ser},true))rep.push({k:'o',t:e.n+' : récupération du '+fmtDate(z.date)+' inscrite pour le férié du '+fmtDate(addDays('1970-01-01',k.serial-25569))+' (RECUP).'});
+            return;}}
+        rep.push({k:'w',t:e.n+' : récupération (RF) le '+fmtDate(z.date)+' mais aucun férié à récupérer trouvé dans l’onglet FERIES.'});
+      });
+    });
+    if(changed)X.zip.file(sh.path,xml);
+  });}
 function xlProcess(zip,wk){
   XO=7;
   var X={zip:zip,rep:{sheets:[],warn:[],miss:{}}},months=[],i,ym,chain;
@@ -1613,6 +1674,7 @@ function xlProcess(zip,wk){
     chain=Promise.resolve();
     months.forEach(function(m){chain=chain.then(function(){return xlDoMonth(X,m,wk);});});
     chain=chain.then(function(){return xlRecup(X,wk);});
+    chain=chain.then(function(){return xlFeries(X,wk);});
     return chain;
   }).then(function(){
     /* Excel reconstruit lui-même la chaîne de calcul et recalcule tout à l'ouverture */
@@ -1849,6 +1911,7 @@ function xlHtml(){
       if(s.unmatched&&s.unmatched.length)h+='<li class="wl">Lignes de '+esc(s.name)+' sans équipier dans l’appli (non modifiées) : '+esc(s.unmatched.join(', '))+'</li>';
       if(s.skipped)h+='<li class="wl">'+s.skipped+' case(s) à formule partagée ignorée(s) dans '+esc(s.name)+'.</li>';
     }
+    for(i=0;i<(rep.feries||[]).length;i++)h+='<li class="'+(rep.feries[i].k==='w'?'wl':'okl')+'"><b>Fériés</b> : '+esc(rep.feries[i].t)+'</li>';
     for(i=0;i<(rep.recup||[]).length;i++)h+='<li class="'+(rep.recup[i].k==='w'?'wl':'okl')+'"><b>Heures à récupérer</b> : '+esc(rep.recup[i].t)+'</li>';
     miss=Object.keys(rep.miss);
     if(miss.length)h+='<li class="wl">Pas de ligne dans le fichier pour : '+esc(miss.join(', '))+'. Ajoutez leur prénom dans la colonne des noms pour qu’ils soient inclus.</li>';
