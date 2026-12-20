@@ -1037,7 +1037,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 14h05',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 14h30',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1631,8 +1631,12 @@ function hTxt(h){var m=Math.round(h*60),mm=m%60;return Math.floor(m/60)+'H'+(mm?
 function xlFeries(X,wk){
   var sh=xlFindSheet(X,'FERIES'),days=[],d,dt,hn,rep;
   X.rep.feries=rep=[];
-  for(d=0;d<7;d++){dt=addDays(wk,d);hn=holName(dt);if(hn)days.push({d:d,date:dt,name:hn});}
-  for(d=0;d<7;d++){dt=addDays(wk,d);if(allEmps().some(function(e){var x=shAt(wk,e.id,d);return x&&!x.a&&absCode(x)==='RF';})&&!days.some(function(z){return z.d===d;}))days.push({d:d,date:dt,name:'',rfOnly:true});}
+  /* la semaine ajoutée + les semaines déjà dans l'appli de la même année, jusqu'à elle (rattrapage des fériés et récupérations déjà encodés) */
+  var wks=Object.keys(S.weeks||{}).filter(function(k){return k<wk&&k.slice(0,4)===wk.slice(0,4)&&getp(S,['weeks',k,'pub']);}).sort();wks.push(wk);
+  wks.forEach(function(w0){for(d=0;d<7;d++){dt=addDays(w0,d);hn=holName(dt);
+    if(hn)days.push({d:d,date:dt,name:hn,wk:w0});
+    else if(allEmps().some(function(e){var x=shAt(w0,e.id,d);return x&&!x.a&&absCode(x)==='RF';}))days.push({d:d,date:dt,name:'',rfOnly:true,wk:w0});}});
+  days.sort(function(a,b){return a.date<b.date?-1:(a.date>b.date?1:0);});
   if(!days.length)return Promise.resolve();
   if(!sh){rep.push({k:'w',t:'l’onglet « FERIES » est introuvable dans le fichier, rien n’a été écrit.'});return Promise.resolve();}
   return xlText(X.zip,sh.path).then(function(xml){
@@ -1646,7 +1650,7 @@ function xlFeries(X,wk){
       if(isDate&&dstyle){m2=cellRe(ref).exec(xml);if(m2){xml=xml.replace(m2[0],function(){var t=m2[0];return / s="\d+"/.test(t.split('>')[0])?t.replace(/ s="\d+"/,' s="'+dstyle+'"'):t.replace('<c r="'+ref+'"','<c r="'+ref+'" s="'+dstyle+'"');});}}
       changed++;return true;}
     function val(ref){var g2=xlGet(xml,ref,X.ss);return g2?g2:{raw:'',text:''};}
-    function mark(id,t){try{put('feriew/'+wk+'/'+id,t);}catch(e5){}}
+    function mark(id,t,w0){try{put('feriew/'+w0+'/'+id,t);}catch(e5){}}
     /* 1) fériés de la semaine */
     days.forEach(function(z){
       var col,ser;
@@ -1656,19 +1660,19 @@ function xlFeries(X,wk){
       allEmps().forEach(function(e){
         var row=find(e.n),x,h,txt,cur,kind,wr;
         if(!row||isGerant(e))return;
-        x=shAt(wk,e.id,z.d);if(!x)return;
+        x=shAt(z.wk,e.id,z.d);if(!x)return;
         if(x.a){h=shiftMin(x)/60;kind='presté';}
         else if(absCode(x)==='F'){h=absH(x);kind='payé';}
         else return;
         if(!(h>0))return;
         txt=hTxt(h);cur=val(colName(col)+row);
-        wr=getp(S,['feriew',wk,e.id]);
+        wr=getp(S,['feriew',z.wk,e.id]);
         if(cur.text&&xlNorm(cur.text)!==xlNorm(txt)){
-          if(wr===cur.text||wr===undefined&&getp(S,['feriew',wk])===undefined){
-            if(put2(colName(col)+row,{t:txt})){rep.push({k:'o',t:e.n+' : '+z.name+' '+txt+' (remplace '+cur.text+', ancienne valeur de l’appli).'});mark(e.id,txt);}}
+          if(wr===cur.text||wr===undefined&&z.wk===wk&&getp(S,['feriew',z.wk])===undefined){
+            if(put2(colName(col)+row,{t:txt})){rep.push({k:'o',t:e.n+' : '+z.name+' '+txt+' (remplace '+cur.text+', ancienne valeur de l’appli).'});mark(e.id,txt,z.wk);}}
           else rep.push({k:'w',t:e.n+' : '+z.name+' contient déjà « '+cur.text+' » (l’appli calcule '+txt+'), non modifié.'});}
-        else if(!cur.text){if(put2(colName(col)+row,{t:txt})){rep.push({k:'o',t:e.n+' : '+z.name+' '+txt+' ('+kind+(kind==='payé'?', pris le jour même':', à récupérer')+').'});mark(e.id,txt);}}
-        else mark(e.id,txt);
+        else if(!cur.text){if(put2(colName(col)+row,{t:txt})){rep.push({k:'o',t:e.n+' : '+z.name+' '+txt+' ('+kind+(kind==='payé'?', pris le jour même':', à récupérer')+').'});mark(e.id,txt,z.wk);}}
+        else mark(e.id,txt,z.wk);
         if(kind==='payé'&&!val(colName(col+1)+row).raw){put2(colName(col+1)+row,{n:ser},true);}
       });
     });
@@ -1678,13 +1682,13 @@ function xlFeries(X,wk){
       if(z.rfOnly)return;
       ser=xlSerial(z.date);col=colOf(ser);if(!col)return;
       allEmps().forEach(function(e){
-        var row=find(e.n),x,ok,wr=getp(S,['feriew',wk,e.id]),cur;
+        var row=find(e.n),x,ok,wr=getp(S,['feriew',z.wk,e.id]),cur;
         if(!row||isGerant(e)||wr===undefined)return;
-        x=shAt(wk,e.id,z.d);ok=x&&(x.a||absCode(x)==='F');if(ok)return;
+        x=shAt(z.wk,e.id,z.d);ok=x&&(x.a||absCode(x)==='F');if(ok)return;
         cur=val(colName(col)+row);
         if(cur.text===wr){put2(colName(col)+row,null);if(parseFloat(val(colName(col+1)+row).raw)===ser)put2(colName(col+1)+row,null);
           rep.push({k:'o',t:e.n+' : '+z.name+' '+wr+' retiré (l’horaire corrigé ne le justifie plus).'});}
-        mark(e.id,null);
+        mark(e.id,null,z.wk);
       });
     });
     /* 2) jours de récupération (RF) */
@@ -1693,7 +1697,7 @@ function xlFeries(X,wk){
       allEmps().forEach(function(e){
         var row=find(e.n),x,i,done=false,k;
         if(!row||isGerant(e))return;
-        x=shAt(wk,e.id,z.d);if(!(x&&!x.a&&absCode(x)==='RF'))return;
+        x=shAt(z.wk,e.id,z.d);if(!(x&&!x.a&&absCode(x)==='RF'))return;
         for(i=0;i<cols.length;i++){if(parseFloat(val(colName(cols[i].c+1)+row).raw)===ser)done=true;}
         if(done)return;
         for(i=0;i<cols.length;i++){k=cols[i];
