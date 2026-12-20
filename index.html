@@ -1037,7 +1037,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 15h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 20/12 15h30',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1630,7 +1630,7 @@ function xlRecup(X,wk){
 function hTxt(h){var m=Math.round(h*60),mm=m%60;return Math.floor(m/60)+'H'+(mm?pad(mm):'');}
 /* jours RF (récupération férié) déjà présents dans les feuilles mensuelles du fichier : [{nm,date}] */
 function xlReadRf(X,year){
-  var out=[],chain=Promise.resolve(),m;
+  var out=[],outF=[],chain=Promise.resolve(),m;
   function one(m){
     var sh=xlFindSheet(X,xlSheetName(year+'-'+pad(m)));
     if(!sh)return Promise.resolve();
@@ -1645,11 +1645,15 @@ function xlReadRf(X,year){
         else if(ty==='inlineStr'){tm=/<t[^>]*>([\s\S]*?)<\/t>/.exec(mm[4]||'');tx=tm?xmlUnesc(tm[1]):'';}
         else continue;
         if(col===XO-1&&tx)nameRow[row]=noAcc(tx);
-        else if(col>=XO&&/^RF\d/.test(xlNorm(tx)))cells.push({col:col,row:row});}
-      cells.forEach(function(c){if(dateCol[c.col]&&nameRow[c.row])out.push({nm:nameRow[c.row],date:ferieDateOf(dateCol[c.col])});});
+        else if(col>=XO&&/^(RF|F)\d/.test(xlNorm(tx)))cells.push({col:col,row:row,tx:xlNorm(tx)});}
+      cells.forEach(function(c){var dd,hm;
+        if(!dateCol[c.col]||!nameRow[c.row])return;
+        dd=ferieDateOf(dateCol[c.col]);
+        if(/^RF/.test(c.tx))out.push({nm:nameRow[c.row],date:dd});
+        else if(holName(dd)){hm=/^F(\d+)(?:H(\d+))?/.exec(c.tx);if(hm)outF.push({nm:nameRow[c.row],date:dd,h:(+hm[1])+(hm[2]?(+hm[2])/60:0)});}});
     });}
   for(m=1;m<=12;m++){(function(mo){chain=chain.then(function(){return one(mo);});})(m);}
-  return chain.then(function(){return out;});}
+  return chain.then(function(){out.f=outF;return out;});}
 function xlFeries(X,wk){
   var sh=xlFindSheet(X,'FERIES'),days=[],d,dt,hn,rep;
   X.rep.feries=rep=[];
@@ -1695,6 +1699,20 @@ function xlFeries(X,wk){
         else if(!cur.text){if(put2(colName(col)+row,{t:txt})){rep.push({k:'o',t:e.n+' : '+z.name+' '+txt+' ('+kind+(kind==='payé'?', pris le jour même':', à récupérer')+').'});mark(e.id,txt,z.wk);}}
         else mark(e.id,txt,z.wk);
         if(kind==='payé'&&!val(colName(col+1)+row).raw){put2(colName(col+1)+row,{n:ser},true);}
+      });
+    });
+    /* 1b) fériés payés (F) déjà écrits dans les feuilles mensuelles du fichier */
+    (exRf.f||[]).forEach(function(q){
+      var col=colOf(xlSerial(q.date)),row,txt,cur;
+      if(!col)return;
+      allEmps().forEach(function(e){
+        var nk=noAcc(e.n);
+        if(isGerant(e)||!(q.nm===nk||(q.nm.length>=3&&(nk.indexOf(q.nm)===0||q.nm.indexOf(nk)===0))))return;
+        row=find(e.n);if(!row)return;
+        txt=hTxt(q.h);cur=val(colName(col)+row);
+        if(!cur.text){if(put2(colName(col)+row,{t:txt}))rep.push({k:'o',t:e.n+' : '+holName(q.date)+' '+txt+' (F du '+fmtDate(q.date)+' lu dans le fichier).'});}
+        else if(xlNorm(cur.text)!==xlNorm(txt))rep.push({k:'w',t:e.n+' : '+holName(q.date)+' contient « '+cur.text+' » alors que le fichier a F'+txt+' ce jour-là, non modifié.'});
+        if(!val(colName(col+1)+row).raw){if(put2(colName(col+1)+row,{n:xlSerial(q.date)},true))rep.push({k:'o',t:e.n+' : '+holName(q.date)+' pris le jour même, date inscrite en RECUP.'});}
       });
     });
     /* valeur écrite par l'appli et qui ne se justifie plus (horaire corrigé) : retirée */
