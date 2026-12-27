@@ -595,7 +595,7 @@ function mgrFeries(){
     if(!rows.length)h+='<p class="mute" style="margin:6px 0 0">'+(st?'Aucun férié presté ou payé cette année.':'Pas encore de données : lisez l’onglet FERIES du fichier Excel.')+'</p>';
     for(j=0;j<rows.length;j++){
       h+='<div class="lvn" style="padding:6px 0;border-top:1px solid #e5e7eb"><b>'+esc(holName(rows[j].date))+'</b> · '+DAYS[(parse(rows[j].date).getDay()+6)%7]+' '+fmtDate(rows[j].date)+' · '+esc(rows[j].h)+' · '
-        +(!rows[j].r?'<b style="color:#b91c1c">à récupérer avant le 31/12</b>':(rows[j].r===rows[j].date?'<span style="color:#15803d">pris le jour même</span>':'<span style="color:#15803d">récupéré le '+fmtDate(rows[j].r)+'</span>'))+'</div>';}
+        +(!rows[j].r?'<b style="color:#b91c1c">à récupérer avant le 31/12 · '+ferieLate(ferieLeft(rows[j].date))+'</b>':(rows[j].r===rows[j].date?'<span style="color:#15803d">pris le jour même</span>':'<span style="color:#15803d">récupéré le '+fmtDate(rows[j].r)+'</span>'))+'</div>';}
     h+='</div>';}
   if(!list.length)h+='<div class="card empty-card"><b>Aucun employé</b></div>';
   return h;}
@@ -619,14 +619,22 @@ function xlReadFeries(file){
     fr.onerror=function(){V.frd='Le fichier n’a pas pu être lu.';render();};
     fr.readAsArrayBuffer(file);
   });}
+/* échéance d'un férié à récupérer : le 31/12 de son année ; jours restants (négatif = dépassé) */
+function ferieLeft(date){var end=date.slice(0,4)+'-12-31';return Math.round((parse(end)-parse(iso(new Date())))/86400000);}
+function ferieLate(left){return left<0?'non récupéré dans l’année : dépassé':(left===0?'dernier jour : aujourd’hui':(left<=14?'URGENT : encore '+left+' j':'encore '+left+' j'));}
+function ferieAlerts(){var out=[],l=feriesStaff(),i,j,p,e;
+  for(i=0;i<l.length;i++){p=feriePend(l[i]);for(j=0;j<p.length;j++)out.push({e:l[i],date:p[j].date,h:p[j].h,left:ferieLeft(p[j].date)});}
+  return out;}
 function ferieBanner(){
-  var h='',l=allEmps(),i,j,p,tx,y=new Date().getFullYear()+'-12-31';
-  for(i=0;i<l.length;i++){
-    if(isGerant(l[i])||l[i].c==='etu'||l[i].c==='flexi'||l[i].c==='interim'||l[i].c==='flexiag')continue;
-    p=feriePend(l[i]);if(!p.length)continue;
-    tx=[];for(j=0;j<p.length;j++)tx.push(esc(holName(p[j].date))+' '+fmtDate(p[j].date)+' ('+esc(p[j].h)+')');
-    h+='<li>'+esc(l[i].n)+' : '+tx.join(', ')+'</li>';}
-  return h?'<div class="notice warnn"><b>Fériés prestés à récupérer</b> (avant le 31/12)<ul>'+h+'</ul></div>':'';}
+  var al=ferieAlerts(),h='',i,by={},names=[],a,min=9999,late=0,cls,k;
+  if(!al.length)return '';
+  for(i=0;i<al.length;i++){a=al[i];if(!by[a.e.id]){by[a.e.id]=[];names.push(a.e);}by[a.e.id].push(a);if(a.left<min)min=a.left;if(a.left<0)late++;}
+  for(i=0;i<names.length;i++){
+    h+='<li>'+esc(names[i].n)+' : '+by[names[i].id].map(function(x){return esc(holName(x.date))+' '+fmtDate(x.date)+' ('+esc(x.h)+') — <b'+(x.left<=14?' style="color:#b91c1c"':'')+'>'+ferieLate(x.left)+'</b>';}).join(' · ')+'</li>';}
+  cls='notice warnn'+((min<=14)?' err':'');
+  return '<div class="'+cls+'"'+(min<=14?' style="border-color:#dc2626;background:#fef2f2"':'')+'><b>'+(late?'Fériés non récupérés dans l’année':'Fériés prestés à récupérer avant le 31/12')+'</b>'
+    +(min<=14&&min>=0?' <span class="pill" style="background:#fee2e2;color:#991b1b">'+(min===0?'dernier jour':min+' j restants')+'</span>':'')
+    +'<ul>'+h+'</ul><p class="mute" style="margin:6px 0 0">Posez un jour RF (récupération férié) dans l’horaire pour chacun avant la fin de l’année. Détail dans l’onglet Fériés.</p></div>';}
 function recupBanner(wk){
   var l=recupWeek(wk),sd=recupSoldes(wk),h='',i,dt;
   if(!l.length&&!sd.length)return '';
@@ -1085,7 +1093,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['feries','Fériés',(feriesStaff().reduce(function(a,e){return a+feriePend(e).length;},0))||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 27/12 14h50',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['feries','Fériés',(feriesStaff().reduce(function(a,e){return a+feriePend(e).length;},0))||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 27/12 15h20',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -2265,7 +2273,7 @@ function act(a,el){
     case 'custom':{var s=byId('cs').value,en=byId('ce').value;if(!s||!en||s===en){toast('Indiquez une heure de début et de fin');break;}setShift({a:s,b:en});break;}
     case 'publish':{var pub=!!getp(S,['weeks',V.wk,'pub']),rl,rt='',ri,md,mx;
       if(!pub){allEmps().forEach(function(qe){for(md=0;md<5;md++){mx=rawSh(V.wk,qe.id,md);if(mx&&mx.imp)put('weeks/'+V.wk+'/shifts/'+qe.id+'/d'+md,{t:mx.t,h:mx.h});}});}
-      put('weeks/'+V.wk+'/pub',pub?null:Date.now());rl=pub?[]:recupWeek(V.wk);for(ri=0;ri<rl.length;ri++)rt+=(ri?', ':'')+rl[ri].e.n+' '+recupSgn(recupNet(rl[ri]))+' h';toast(pub?'Horaire dépublié':(rl.length?'Horaire publié · heures à récupérer : '+rt:'Horaire publié'));break;}
+      put('weeks/'+V.wk+'/pub',pub?null:Date.now());rl=pub?[]:recupWeek(V.wk);for(ri=0;ri<rl.length;ri++)rt+=(ri?', ':'')+rl[ri].e.n+' '+recupSgn(recupNet(rl[ri]))+' h';var fa=ferieAlerts().filter(function(x){return x.left<=45;});toast(pub?'Horaire dépublié':(rl.length?'Horaire publié · heures à récupérer : '+rt:'Horaire publié')+(fa.length?' · '+fa.length+' férié(s) à récupérer avant le 31/12':''));break;}
     case 'copy-prev':copyPrev();break;
     case 'undo':{var uu=UNDO.pop(),uw;if(!uu){toast('Rien à annuler');break;}uw=/^weeks\/([^\/]+)\//.exec(uu.p);if(uw)V.wk=uw[1];UNDOING=true;try{put(uu.p,uu.o);if(uu.o&&/\/shifts\/[^\/]+\/d\d$/.test(uu.p)&&getp(S,uu.p.replace('/shifts/','/skip/').split('/')))put(uu.p.replace('/shifts/','/skip/'),null);}finally{UNDOING=false;}toast('Modification annulée'+undoNote(uu.p));break;}
     case 'print':render();window.print();break;
