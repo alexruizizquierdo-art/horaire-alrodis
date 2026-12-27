@@ -605,7 +605,129 @@ function mgrFeries(){
         +(!rows[j].r?'<b style="color:#b91c1c">à récupérer avant le 31/12 · '+ferieLate(ferieLeft(rows[j].date))+'</b>':(rows[j].r===rows[j].date?'<span style="color:#15803d">pris le jour même</span>':'<span style="color:#15803d">récupéré le '+fmtDate(rows[j].r)+'</span>'))+'</div>';}
     h+='</div>';}
   if(!list.length)h+='<div class="card empty-card"><b>Aucun employé</b></div>';
+  h+='<div class="card"><b>Fichier Excel de l’année suivante</b><p class="mute" style="margin:6px 0 10px">Choisissez votre fichier Excel de l’année en cours : l’appli crée la copie de l’année suivante (nouvelle feuille de janvier, fériés et heures à récupérer avec le report des soldes, salaires remis à zéro). Votre fichier n’est pas modifié.</p><label class="btn sm" style="display:inline-block;cursor:pointer">Créer le fichier de l’an prochain<input type="file" accept=".xlsx,.xlsm" data-chg="nyfile" style="display:none"></label>'+(V.nyd?'<p class="mute" style="margin:8px 0 0">'+esc(V.nyd)+'</p>':'')+'</div>';
   return h;}
+
+/* ---------- création du fichier Excel de l'année suivante à partir de celui de l'année en cours ---------- */
+function xlClearCells(xml,r0,r1,c0,c1){
+  return xml.replace(/<c r="([A-Z]+)(\d+)"([^>]*?)(\/>|>[\s\S]*?<\/c>)/g,function(all,col,row,at,rest){
+    var c=colNum(col),r=parseInt(row,10),st;
+    if(r<r0||r>r1||c<c0||c>c1||rest==='/>')return all;
+    if(/<f[^>]*t="shared"/.test(rest))return all;
+    st=/ s="(\d+)"/.exec(at);
+    return '<c r="'+col+row+'"'+(st?' s="'+st[1]+'"':'')+'/>';});}
+function xlNextYear(zip){
+  var X={zip:zip,rep:{sheets:[],warn:[],miss:{}}},info={notes:[]};
+  return Promise.all([xlText(zip,'xl/workbook.xml'),xlText(zip,'xl/_rels/workbook.xml.rels'),xlText(zip,'[Content_Types].xml'),xlText(zip,'xl/sharedStrings.xml')]).then(function(r){
+    if(!r[0]||r[0].indexOf('<sheet ')<0)throw new Error('Ce fichier ne ressemble pas à un classeur Excel (.xlsx).');
+    X.wb=r[0];X.rels=r[1];X.ct=r[2];X.ss=xlShared(r[3]);X.sheets=xlSheetList(X.wb,X.rels);
+    var months=[],mre=new RegExp('^('+XL_MONTHS.join('|')+') (\\d\\d)$'),i,m,src=null,best='',Y,Y1,ferSh,chain=Promise.resolve();
+    X.sheets.forEach(function(sh){m=mre.exec(xlNorm(sh.name).replace(/^([A-Z]+)(\d\d)$/,'$1 $2'));if(m){sh.mi=XL_MONTHS.indexOf(m[1]);sh.yy=+m[2];months.push(sh);}});
+    if(!months.length)throw new Error('Aucune feuille de mois trouvée : ce n’est pas le classeur Excel de l’horaire.');
+    ferSh=xlFindSheet(X,'FERIES');
+    months.forEach(function(sh){var k=sh.yy*100+sh.mi;if(!best||k>best){best=k;}});
+    /* année du fichier : celle de l'onglet FERIES si possible, sinon la plus ancienne feuille de mois */
+    Y=2000+Math.min.apply(null,months.map(function(x){return x.yy;}));
+    /* feuille à copier : le dernier mois de l'année du fichier */
+    months.forEach(function(sh){if(sh.yy===Y-2000&&(!src||sh.mi>src.mi))src=sh;});
+    Y1=Y+1;info.Y=Y;info.Y1=Y1;
+    return xlText(zip,src.path).then(function(sx){
+      var xml,newPath,newRid,newSid,n=0,rid=0,sid=0,mm,re2,nm,rm,drop=[];
+      xlDetect(sx,X.ss);xml=xlInitBlocks(xlClone(sx),Y1+'-01');
+      X.sheets.forEach(function(sh){mm=/sheet(\d+)\.xml$/.exec(sh.path);if(mm&&+mm[1]>n)n=+mm[1];if(sh.sid>sid)sid=sh.sid;});
+      re2=/ Id="rId(\d+)"/g;while((mm=re2.exec(X.rels))){if(+mm[1]>rid)rid=+mm[1];}
+      newPath='xl/worksheets/sheet'+(n+1)+'.xml';newRid='rId'+(rid+1);newSid=sid+1;nm=XL_MONTHS[0]+' '+String(Y1).slice(2);
+      zip.file(newPath,xml,{createFolders:false});
+      /* retire les feuilles de mois de l'ancienne année (et leurs commentaires) */
+      months.forEach(function(sh){drop.push(sh);});
+      return Promise.all(drop.map(function(sh){return xlText(zip,sh.path.replace('worksheets/','worksheets/_rels/')+'.rels');})).then(function(rl){
+        drop.forEach(function(sh,k){
+          var re3=/Target="([^"]+)"/g,t,p,esc2=sh.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+          while((t=re3.exec(rl[k]||''))){p=t[1].replace(/^\.\.\//,'xl/');if(p.charAt(0)==='/')p=p.slice(1);zip.remove(p);X.ct=X.ct.replace(new RegExp('<Override PartName="/'+p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*/>'),'');}
+          zip.remove(sh.path);zip.remove(sh.path.replace('worksheets/','worksheets/_rels/')+'.rels');
+          X.ct=X.ct.replace(new RegExp('<Override PartName="/'+sh.path.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*/>'),'');
+          X.wb=X.wb.replace(new RegExp('<sheet [^>]*name="'+esc2+'"[^>]*/>'),'');
+          X.rels=X.rels.replace(new RegExp('<Relationship [^>]*Target="'+sh.path.replace(/^xl\//,'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"[^>]*/>'),'');
+        });
+        X.wb=X.wb.replace(/<sheets>/,'<sheets><sheet name="'+nm+'" sheetId="'+newSid+'" r:id="'+newRid+'"/>');
+        X.rels=X.rels.replace('</Relationships>','<Relationship Id="'+newRid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(n+1)+'.xml"/></Relationships>');
+        X.ct=X.ct.replace('</Types>','<Override PartName="/'+newPath+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        X.wb=X.wb.replace(/firstSheet="\d+"/,'firstSheet="0"').replace(/activeTab="\d+"/,'activeTab="0"');
+        X.sheets=xlSheetList(X.wb,X.rels);
+        info.notes.push('Feuille '+nm+' créée (semaines et dates de '+Y1+'), '+months.length+' feuilles de mois '+Y+' retirées.');
+      });
+    });
+  }).then(function(){
+    var sh=xlFindSheet(X,'FERIES');
+    if(!sh){info.notes.push('Onglet FERIES introuvable : non préparé.');return;}
+    return xlText(zip,sh.path).then(function(xml){
+      var cols=[],c,g,hol=[],d,dt,i,st;
+      for(c=2;c<=60;c++){g=xlGet(xml,colName(c)+'3',X.ss);if(g&&g.raw!==''&&(!g.type||g.type==='n')&&parseFloat(g.raw)>40000)cols.push(c);}
+      for(d=0;d<366;d++){dt=addDays(info.Y1+'-01-01',d);if(dt.slice(0,4)!==String(info.Y1))break;if(holName(dt))hol.push(dt);}
+      xml=xlClearCells(xml,4,60,2,60);
+      for(i=0;i<cols.length&&i<hol.length;i++){st=xlGet(xml,colName(cols[i])+'3',X.ss).style;xml=xlSet(xml,colName(cols[i])+'3',{n:xlSerial(hol[i])},st).xml;}
+      if(cols.length!==hol.length)info.notes.push('FERIES : '+cols.length+' colonnes pour '+hol.length+' fériés légaux, à vérifier.');
+      xml=xlSet(xml,'A1',{t:'FERIES A RECUPERER '+info.Y1},(xlGet(xml,'A1',X.ss)||{}).style).xml;
+      zip.file(sh.path,xml);info.notes.push('FERIES : dates des fériés '+info.Y1+' mises, lignes vidées.');
+    });
+  }).then(function(){
+    var sh=xlFindSheet(X,'HEURES A RECUPERER');
+    if(!sh){info.notes.push('Onglet HEURES A RECUPERER introuvable : non préparé.');return;}
+    return xlText(zip,sh.path).then(function(xml){
+      var r,c,g,v,bal,rows=[],st,tot=[];
+      for(r=3;r<=60;r++){g=xlGet(xml,'A'+r,X.ss);if(!g||!g.text)continue;
+        bal=0;for(c=3;c<=55;c++){g=xlGet(xml,colName(c)+r,X.ss);if(g&&g.raw!==''&&(!g.type||g.type==='n')){v=parseFloat(g.raw);if(!isNaN(v))bal+=v;}}
+        bal=Math.round(bal*100)/100;rows.push({r:r,bal:bal});}
+      xml=xlClearCells(xml,3,60,3,55);
+      st=(xlGet(xml,'D2',X.ss)||{}).style;
+      xml=xlSet(xml,'C2',{t:'REPORT '+info.Y},st).xml;
+      rows.forEach(function(o){
+        st=(xlGet(xml,'D'+o.r,X.ss)||{}).style;
+        if(o.bal)xml=xlSet(xml,'C'+o.r,{n:o.bal},st).xml;
+        xml=xml.replace(new RegExp('<c r="B'+o.r+'"([^>]*?)(?:/>|>[\\s\\S]*?</c>)'),function(all,at){var sm=/ s="(\\d+)"/.exec(at);return '<c r="B'+o.r+'"'+(sm?' s="'+sm[1]+'"':'')+'><f>SUM(C'+o.r+':BC'+o.r+')</f><v>'+o.bal+'</v></c>';});
+        if(o.bal)tot.push(String(xlGet(xml,'A'+o.r,X.ss).text||'')+' '+(o.bal>0?'+':'')+fmtN(o.bal)+' h');});
+      xml=xlSet(xml,'A1',{t:String(info.Y1)},(xlGet(xml,'A1',X.ss)||{}).style).xml;
+      zip.file(sh.path,xml);info.notes.push('HEURES A RECUPERER : report de '+info.Y+' en colonne C'+(tot.length?' ('+tot.join(', ')+')':' (aucun solde)')+'.');
+    });
+  }).then(function(){
+    var sh=xlFindSheet(X,'SALAIRES');
+    if(sh)return xlText(zip,sh.path).then(function(xml){
+      xml=xlClearCells(xml,5,60,1,4);
+      xml=xml.replace(/(<c r="E\d+"[^>]*><f[^>]*(?:\/>|>[^<]*<\/f>))<v>[^<]*<\/v>/g,'$1<v>0</v>');
+      zip.file(sh.path,xml);info.notes.push('SALAIRES : pécules, primes, salaires et avances remis à zéro (noms et contrats conservés).');
+    });
+  }).then(function(){
+    var sh=xlFindSheet(X,'VACANCES ANNUELLES');
+    if(sh)return xlText(zip,sh.path).then(function(xml){
+      var c,g;
+      for(c=2;c<=13;c++){g=xlGet(xml,colName(c)+'1',X.ss);if(g&&g.raw!==''&&(!g.type||g.type==='n'))xml=xlSet(xml,colName(c)+'1',{n:xlSerial(info.Y1+'-'+pad(c-1)+'-01')},g.style).xml;}
+      zip.file(sh.path,xml);info.notes.push('VACANCES ANNUELLES : mois de '+info.Y1+'.');
+    });
+  }).then(function(){
+    zip.remove('xl/calcChain.xml');
+    X.ct=X.ct.replace(/<Override [^>]*calcChain[^>]*\/>/,'');X.rels=X.rels.replace(/<Relationship [^>]*calcChain[^>]*\/>/,'');
+    X.wb=X.wb.replace(/<calcPr[^>]*\/>/,'<calcPr calcId="191029" fullCalcOnLoad="1"/>');
+    zip.file('xl/workbook.xml',X.wb);zip.file('xl/_rels/workbook.xml.rels',X.rels);zip.file('[Content_Types].xml',X.ct);
+    return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  }).then(function(blob){return {blob:blob,info:info};});}
+function xlMakeNextYear(file){
+  V.nyd='Création du fichier…';render();
+  loadZipLib(function(err){
+    var fr;
+    if(err){V.nyd='Impossible de charger l’outil Excel (connexion internet nécessaire).';render();return;}
+    fr=new FileReader();
+    fr.onload=function(){
+      JSZip.loadAsync(fr.result).then(function(zip){return xlNextYear(zip);}).then(function(res){
+        var nm=file.name.replace(/\.xlsx?$/i,''),y0=String(res.info.Y),a;
+        nm=(nm.indexOf(y0)>=0)?nm.replace(y0,String(res.info.Y1)):nm+' '+res.info.Y1;
+        a=document.createElement('a');a.href=URL.createObjectURL(res.blob);a.download=nm+'.xlsx';document.body.appendChild(a);a.click();
+        setTimeout(function(){URL.revokeObjectURL(a.href);document.body.removeChild(a);},4000);
+        V.nyd='Fichier « '+nm+'.xlsx » créé et téléchargé. '+res.info.notes.join(' ');render();
+      }).catch(function(e){V.nyd=(e&&e.message&&/classeur|feuille/.test(e.message))?e.message:'Ce fichier n’a pas pu être traité. Vérifiez que c’est bien votre classeur .xlsx de l’année en cours.';render();});
+    };
+    fr.onerror=function(){V.nyd='Le fichier n’a pas pu être lu.';render();};
+    fr.readAsArrayBuffer(file);
+  });}
 /* lecture seule de l'onglet FERIES d'un fichier Excel (aucune écriture dans le fichier) */
 function xlReadFeries(file){
   V.frd='Lecture du fichier…';render();
@@ -1100,7 +1222,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['feries','Fériés',(feriesStaff().reduce(function(a,e){return a+feriePend(e).length;},0))||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 27/12 16h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['feries','Fériés',(feriesStaff().reduce(function(a,e){return a+feriePend(e).length;},0))||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 27/12 17h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1643,7 +1765,7 @@ function xlRecup(X,wk){
       res=xlSet(xml,ref,val===null?null:{n:val},styleRef&&styleRef.style);
       if(res.missing||res.skipped)return false;xml=res.xml;rowsDone[row]=1;return true;}
     function recMark(id,val){try{put('recupw/'+wk+'/'+id,val===0?null:val);}catch(e6){}}
-    function balance(row){var sm=0,k2,g2,v2;for(k2=4;k2<col;k2++){g2=xlGet(xml,colName(k2)+row,X.ss);if(g2&&g2.raw!==''&&(!g2.type||g2.type==='n')){v2=parseFloat(g2.raw);if(!isNaN(v2))sm+=v2;}}return Math.round(sm*100)/100;}
+    function balance(row){var sm=0,k2,g2,v2;for(k2=3;k2<col;k2++){g2=xlGet(xml,colName(k2)+row,X.ss);if(g2&&g2.raw!==''&&(!g2.type||g2.type==='n')){v2=parseFloat(g2.raw);if(!isNaN(v2))sm+=v2;}}return Math.round(sm*100)/100;}
     list.forEach(function(rc){
       var auto=0,bl;
       row=find(rc.e.n);
@@ -1676,14 +1798,14 @@ function xlRecup(X,wk){
     /* total (colonne B) : si c'est un nombre saisi à la main, on le remplace par la somme des semaines pour qu'il reste juste */
     Object.keys(rowsDone).forEach(function(k){
       B=xlGet(xml,'B'+k,X.ss);sum=0;
-      for(cc=4;cc<=60;cc++){cg=xlGet(xml,colName(cc)+k,X.ss);if(cg&&cg.raw!==''&&(!cg.type||cg.type==='n')){v=parseFloat(cg.raw);if(!isNaN(v))sum+=v;}}
+      for(cc=3;cc<=60;cc++){cg=xlGet(xml,colName(cc)+k,X.ss);if(cg&&cg.raw!==''&&(!cg.type||cg.type==='n')){v=parseFloat(cg.raw);if(!isNaN(v))sum+=v;}}
       sum=Math.round(sum*100)/100;
-      if(B&&!/<f/.test((cellRe('B'+k).exec(xml)||[0,0,''])[2]||'')){xml=xlSet(xml,'B'+k,{f:'SUM(D'+k+':BC'+k+')',v:sum}).xml;}
+      if(B&&!/<f/.test((cellRe('B'+k).exec(xml)||[0,0,''])[2]||'')){xml=xlSet(xml,'B'+k,{f:'SUM(C'+k+':BC'+k+')',v:sum}).xml;}
     });
     allEmps().forEach(function(e){var rw,k3,g3,v3,t3=0;
       if(e.c==='etu'||e.c==='flexi'||e.c==='interim'||e.c==='flexiag'||e.c==='gerant')return;
       rw=find(e.n);if(!rw)return;
-      for(k3=4;k3<col;k3++){g3=xlGet(xml,colName(k3)+rw,X.ss);if(g3&&g3.raw!==''&&(!g3.type||g3.type==='n')){v3=parseFloat(g3.raw);if(!isNaN(v3))t3+=v3;}}
+      for(k3=3;k3<col;k3++){g3=xlGet(xml,colName(k3)+rw,X.ss);if(g3&&g3.raw!==''&&(!g3.type||g3.type==='n')){v3=parseFloat(g3.raw);if(!isNaN(v3))t3+=v3;}}
       try{put('recup/'+e.id,{b0:Math.round(t3*100)/100,w:n,m:wk,t:Date.now()});}catch(e9){}});
     if(changed)X.zip.file(sh.path,xml);
   });}
@@ -2373,6 +2495,8 @@ APP.addEventListener('change',function(ev){
   }else if(c==='bkfile'){
     if(t.files&&t.files[0])bkRestore(t.files[0]);
     t.value='';
+  }else if(c==='nyfile'){
+    if(t.files&&t.files[0])xlMakeNextYear(t.files[0]);
   }else if(c==='frfile'){
     if(t.files&&t.files[0])xlReadFeries(t.files[0]);
   }else if(c==='xlfile'){
