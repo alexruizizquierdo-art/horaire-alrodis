@@ -1222,7 +1222,7 @@ function fbBanner(){
 function mgrHtml(){
   if(!mgrCodes().length){if(!loaded)return '<div class="wrap"><p class="empty">Chargement…</p></div>';lsDel(LS_SESS);V.screen='home';return homeHtml();}
   var pend=allLeaves().filter(function(l){return l.s==='p';}).length;
-  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['feries','Fériés',(feriesStaff().reduce(function(a,e){return a+feriePend(e).length;},0))||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 27/12 18h00',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
+  var tabs=[['horaire','Horaire'],['dispos','Dispos'],['conges','Congés',pend||''],['feries','Fériés',(feriesStaff().reduce(function(a,e){return a+feriePend(e).length;},0))||''],['prest','Prestations'],['etp','ETP'],['equipe','Équipe',contractAlerts().length||''],['activite','Activité',(V.mgrTab==='activite'?0:actNew())||''],['guide','Guide']],h=hdr('Gestion','Horaire de l’équipe · version 27/12 18h30',tabs,V.mgrTab,true)+'<div class="wrap wide">'+fbBanner();
   if(V.mgrTab==='horaire')h+=mgrHoraire();
   else if(V.mgrTab==='dispos')h+=mgrDispos();
   else if(V.mgrTab==='conges')h+=mgrConges();
@@ -1654,6 +1654,16 @@ function xlApply(X,xml,ym,wk,info){
   for(r=0;r<7;r++){if(holName(addDays(wk,r))){g=xlGet(xml,colName(c0+r)+'3',X.ss);
     if(!g||!String(g.text||'').replace(/\s+/g,'')){res0=xlSet(xml,colName(c0+r)+'3',{t:'FERIE'},(/ s="(\d+)"/.exec((cellRe(colName(c0+r)+'3').exec(xml)||[])[1]||'')||[])[1]);xml=res0.xml;}}}
   for(r=4;r<=20;r++){g=xlGet(xml,colName(XO-1)+r,X.ss);if(g&&g.text)rows[xlNorm(g.text)]=r;}
+  /* couleurs de la colonne des contrats : orange = Team One / agence, vert = ALRODIS (styles repérés dans la feuille elle-même) */
+  var colSt={o:{},g:{}},colUse={o:{},g:{}},cc0;
+  for(r=4;r<=20;r++){g=xlGet(xml,colName(XO-2)+r,X.ss);
+    if(g&&g.text&&g.style){cc0=/AGENCE|TEAM ?ONE/.test(xlNorm(g.text))?'o':'g';colSt[cc0][g.style]=(colSt[cc0][g.style]||0)+1;}}
+  function colBest(k){var b='',n=0,q;for(q in colSt[k]){if(colSt[k].hasOwnProperty(q)&&colSt[k][q]>n){n=colSt[k][q];b=q;}}return b;}
+  function colFix(xml0,row0,e0){
+    var k=isAgency(e0.c)?'o':'g',cur=xlGet(xml0,colName(XO-2)+row0,X.ss),best=colBest(k),re4;
+    if(!best||(cur&&colSt[k][cur.style]>=2))return xml0;
+    re4=cellRe(colName(XO-2)+row0).exec(xml0);if(!re4)return xml0;
+    return xml0.replace(re4[0],function(t){return / s="\d+"/.test(t.split('>')[0])?t.replace(/ s="\d+"/,' s="'+best+'"'):t.replace('<c r="'+colName(XO-2)+row0+'"','<c r="'+colName(XO-2)+row0+'" s="'+best+'"');});}
   emps().forEach(function(e){
     var row=rows[xlNorm(e.n)],counted=[],sum=0,d,date,sh,t,txt,ref,cell,old,res,ref2,i,ctxt,cref,cg,hp;
     if(!row){
@@ -1667,7 +1677,7 @@ function xlApply(X,xml,ym,wk,info){
     ctxt=ctrText(e,ym);
     hp=estMonth(e,ym);
     if(hp>0){cref='B'+row;cg=xlGet(xml,cref,X.ss);if(!cg||parseFloat(String(cg.raw).replace(',','.'))!==hp){res=xlSet(xml,cref,{n:hp});xml=res.xml;if(!res.skipped)info.hp=(info.hp||0)+1;}}
-    if(ctxt&&e.c!=='gerant'){cref=colName(XO-2)+row;cg=xlGet(xml,cref,X.ss);if(!cg||xlNorm(cg.text)!==xlNorm(ctxt)){res=xlSet(xml,cref,{t:ctxt});xml=res.xml;if(!res.skipped)info.ctr=(info.ctr||0)+1;}}
+    if(ctxt&&e.c!=='gerant'){cref=colName(XO-2)+row;cg=xlGet(xml,cref,X.ss);if(!cg||xlNorm(cg.text)!==xlNorm(ctxt)){var wasEmpty=!cg||!String(cg.text||'').replace(/\s+/g,'');res=xlSet(xml,cref,{t:ctxt});xml=res.xml;if(!res.skipped)info.ctr=(info.ctr||0)+1;if(wasEmpty)xml=colFix(xml,row,e);}}
     for(d=0;d<7;d++){
       date=addDays(wk,d);sh=entryOn(e.id,date);t=absCode(sh);
       txt=xlCellTxt(sh,t);
